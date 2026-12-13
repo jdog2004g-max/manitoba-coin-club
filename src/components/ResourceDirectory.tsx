@@ -1,25 +1,55 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { ExternalLink, Mail, Search, X } from 'lucide-react';
 import { RESOURCE_LINKS, type ResourceCategory } from '@/data/clubData';
+import {
+  getSupabaseClient,
+  isSafeResourceUrl,
+  RESOURCE_CATEGORIES,
+  type ResourceItem,
+} from '@/lib/supabase';
 
-const CATEGORIES: Array<'All' | ResourceCategory> = [
-  'All',
-  'Associations & Shows',
-  'Education & Reference',
-  'Grading & Valuation',
-  'Regional & Sister Clubs',
-  'Manitoba & Canadian Dealers',
-  'World Mints & Central Banks',
-];
+const CATEGORIES: Array<'All' | ResourceCategory> = ['All', ...RESOURCE_CATEGORIES];
+
+interface DisplayResource {
+  id?: number;
+  name: string;
+  url: string;
+  category: ResourceCategory;
+  region?: string | null;
+  description: string;
+}
 
 export default function ResourceDirectory() {
+  const [resources, setResources] = useState<DisplayResource[]>(RESOURCE_LINKS);
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'All' | ResourceCategory>('All');
   const searchInputId = useId();
 
+  useEffect(() => {
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    let cancelled = false;
+    supabase
+      .from('resources')
+      .select('*')
+      .eq('is_published', true)
+      .order('sort_order', { ascending: true })
+      .order('name', { ascending: true })
+      .then(({ data, error }) => {
+        if (cancelled || error || !data) return;
+        const safeRows = (data as ResourceItem[]).filter((r) => isSafeResourceUrl(r.url));
+        setResources(safeRows);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return RESOURCE_LINKS.filter((item) => {
+    return resources.filter((item) => {
       if (selectedCategory !== 'All' && item.category !== selectedCategory) return false;
       if (!q) return true;
       return (
@@ -29,16 +59,20 @@ export default function ResourceDirectory() {
         (item.region && item.region.toLowerCase().includes(q))
       );
     });
-  }, [query, selectedCategory]);
+  }, [resources, query, selectedCategory]);
 
   const grouped = useMemo(() => {
-    const map = new Map<ResourceCategory, typeof RESOURCE_LINKS>();
+    const map = new Map<ResourceCategory, DisplayResource[]>();
+    // Preserve canonical category display order
+    for (const cat of RESOURCE_CATEGORIES) {
+      map.set(cat, []);
+    }
     for (const item of filtered) {
       const list = map.get(item.category) ?? [];
       list.push(item);
       map.set(item.category, list);
     }
-    return Array.from(map.entries());
+    return Array.from(map.entries()).filter(([, list]) => list.length > 0);
   }, [filtered]);
 
   return (
@@ -112,7 +146,7 @@ export default function ResourceDirectory() {
 
         <p role="status" aria-live="polite" className="text-sm text-ink-600 pt-1 border-t border-parchment-200">
           Showing <strong className="text-navy-900 tabular-nums">{filtered.length}</strong> of{' '}
-          <span className="tabular-nums">{RESOURCE_LINKS.length}</span> curated collector resources
+          <span className="tabular-nums">{resources.length}</span> curated collector resources
           {selectedCategory !== 'All' ? ` in ${selectedCategory}` : ''}.
         </p>
       </search>
@@ -154,7 +188,7 @@ export default function ResourceDirectory() {
                 {items.map((item) => {
                   const isMailto = item.url.startsWith('mailto:');
                   return (
-                    <li key={item.name} className="archival-card p-5 flex flex-col justify-between">
+                    <li key={item.id ?? item.name} className="archival-card p-5 flex flex-col justify-between">
                       <div>
                         <div className="flex items-start justify-between gap-2">
                           <h3 className="font-serif text-lg font-bold text-navy-900 leading-snug">

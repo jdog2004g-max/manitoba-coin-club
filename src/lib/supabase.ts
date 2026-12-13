@@ -75,6 +75,39 @@ export interface BoardMember {
   email: string;
 }
 
+export type ResourceCategoryName =
+  | 'Associations & Shows'
+  | 'Education & Reference'
+  | 'Grading & Valuation'
+  | 'Regional & Sister Clubs'
+  | 'Manitoba & Canadian Dealers'
+  | 'World Mints & Central Banks';
+
+export const RESOURCE_CATEGORIES: readonly ResourceCategoryName[] = [
+  'Associations & Shows',
+  'Education & Reference',
+  'Grading & Valuation',
+  'Regional & Sister Clubs',
+  'Manitoba & Canadian Dealers',
+  'World Mints & Central Banks',
+] as const;
+
+export interface ResourceItem {
+  id: number;
+  name: string;
+  url: string;
+  category: ResourceCategoryName;
+  region: string | null;
+  description: string;
+  sort_order: number;
+  is_published: boolean;
+}
+
+export function isSafeResourceUrl(url: string): boolean {
+  const trimmed = url.trim().toLowerCase();
+  return trimmed.startsWith('https://') || trimmed.startsWith('http://') || trimmed.startsWith('mailto:');
+}
+
 export type AppRole = 'member' | 'admin';
 
 const supabaseUrl = (import.meta.env.PUBLIC_SUPABASE_URL || '').trim();

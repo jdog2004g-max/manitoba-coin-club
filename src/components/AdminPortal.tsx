@@ -1,15 +1,18 @@
-import { useEffect, useId, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
+import { useEffect, useId, useMemo, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
 import {
   BookOpen,
   Calendar,
+  ExternalLink,
   Eye,
   EyeOff,
   FileText,
   KeyRound,
+  Link2,
   LogOut,
   Megaphone,
   Pencil,
   Plus,
+  Search,
   Shield,
   Trash2,
   Upload,
@@ -22,7 +25,9 @@ import { withBase } from '@/lib/paths';
 import {
   getCurrentUserRole,
   getSupabaseClient,
+  isSafeResourceUrl,
   isSupabaseConfigured,
+  RESOURCE_CATEGORIES,
   type Announcement,
   type AppRole,
   type BoardMember,
@@ -30,9 +35,11 @@ import {
   type Meeting,
   type MemberDocument,
   type Newsletter,
+  type ResourceCategoryName,
+  type ResourceItem,
 } from '@/lib/supabase';
 
-type AdminTab = 'newsletters' | 'meetings' | 'notices' | 'board' | 'security';
+type AdminTab = 'newsletters' | 'meetings' | 'notices' | 'resources' | 'board' | 'security';
 
 interface PendingDelete {
   title: string;
@@ -75,6 +82,7 @@ export default function AdminPortal() {
   const [events, setEvents] = useState<ClubEvent[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [documents, setDocuments] = useState<MemberDocument[]>([]);
+  const [resources, setResources] = useState<ResourceItem[]>([]);
   const [boardMembers, setBoardMembers] = useState<BoardMember[]>(DEFAULT_BOARD_MEMBERS);
 
   // Form 1: Newsletter Upload
@@ -130,6 +138,19 @@ export default function AdminPortal() {
   const [docFile, setDocFile] = useState<File | null>(null);
   const [savingDoc, setSavingDoc] = useState(false);
 
+  // Form 3c: Collector Resources Add / Edit / Filter
+  const [editingResourceId, setEditingResourceId] = useState<number | null>(null);
+  const [resName, setResName] = useState('');
+  const [resUrl, setResUrl] = useState('');
+  const [resCategory, setResCategory] = useState<ResourceCategoryName>('Education & Reference');
+  const [resRegion, setResRegion] = useState('');
+  const [resDescription, setResDescription] = useState('');
+  const [resSortOrder, setResSortOrder] = useState('0');
+  const [resPublished, setResPublished] = useState(true);
+  const [savingResource, setSavingResource] = useState(false);
+  const [resSearch, setResSearch] = useState('');
+  const [resCategoryFilter, setResCategoryFilter] = useState<'All' | ResourceCategoryName>('All');
+
   // Form 4: Board Save
   const [savingBoard, setSavingBoard] = useState(false);
 
@@ -151,7 +172,7 @@ export default function AdminPortal() {
     if (!supabase) return;
     setLoading(true);
 
-    const [nlRes, mtgRes, evRes, annRes, docRes, boardRes] = await Promise.all([
+    const [nlRes, mtgRes, evRes, annRes, docRes, resRes, boardRes] = await Promise.all([
       supabase
         .from('newsletters')
         .select('*')
@@ -173,6 +194,12 @@ export default function AdminPortal() {
         .select('*')
         .order('document_date', { ascending: false, nullsFirst: false })
         .order('created_at', { ascending: false }),
+      supabase
+        .from('resources')
+        .select('*')
+        .order('category', { ascending: true })
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true }),
       supabase.from('site_settings').select('value').eq('key', 'board_members').maybeSingle(),
     ]);
 
@@ -181,6 +208,7 @@ export default function AdminPortal() {
     if (!evRes.error) setEvents((evRes.data as ClubEvent[]) ?? []);
     if (!annRes.error) setAnnouncements((annRes.data as Announcement[]) ?? []);
     if (!docRes.error) setDocuments((docRes.data as MemberDocument[]) ?? []);
+    if (!resRes.error) setResources((resRes.data as ResourceItem[]) ?? []);
     if (!boardRes.error && Array.isArray(boardRes.data?.value)) {
       setBoardMembers(boardRes.data.value as BoardMember[]);
     }
@@ -713,8 +741,114 @@ export default function AdminPortal() {
     );
   }
 
+  // --- COLLECTOR RESOURCES CRUD ---
+  const filteredResources = useMemo(() => {
+    const q = resSearch.trim().toLowerCase();
+    return resources.filter((item) => {
+      if (resCategoryFilter !== 'All' && item.category !== resCategoryFilter) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.url.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        (item.region && item.region.toLowerCase().includes(q))
+      );
+    });
+  }, [resources, resSearch, resCategoryFilter]);
+
+  function startEditResource(item: ResourceItem) {
+    setEditingResourceId(item.id);
+    setResName(item.name);
+    setResUrl(item.url);
+    setResCategory(item.category);
+    setResRegion(item.region ?? '');
+    setResDescription(item.description);
+    setResSortOrder(String(item.sort_order ?? 0));
+    setResPublished(item.is_published);
+    const formHeading = document.getElementById('resource-form-heading');
+    formHeading?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function resetResourceForm() {
+    setEditingResourceId(null);
+    setResName('');
+    setResUrl('');
+    setResCategory('Education & Reference');
+    setResRegion('');
+    setResDescription('');
+    setResSortOrder('0');
+    setResPublished(true);
+  }
+
+  async function handleSaveResource(e: SyntheticEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    let normalizedUrl = resUrl.trim();
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedUrl)) {
+      normalizedUrl = `mailto:${normalizedUrl}`;
+    } else if (!isSafeResourceUrl(normalizedUrl)) {
+      notify('error', 'URL must start with https://, http://, or mailto: (or be an email address).');
+      return;
+    }
+
+    setSavingResource(true);
+    setFeedback(null);
+
+    const parsedOrder = Number.parseInt(resSortOrder, 10);
+    const payload = {
+      name: resName.trim(),
+      url: normalizedUrl,
+      category: resCategory,
+      region: resRegion.trim() || null,
+      description: resDescription.trim(),
+      sort_order: Number.isNaN(parsedOrder) ? 0 : parsedOrder,
+      is_published: resPublished,
+    };
+
+    const { error } = editingResourceId
+      ? await supabase.from('resources').update(payload).eq('id', editingResourceId)
+      : await supabase.from('resources').insert(payload);
+
+    setSavingResource(false);
+    if (error) {
+      notify('error', `Could not save resource: ${error.message}`);
+      return;
+    }
+    notify(
+      'success',
+      editingResourceId
+        ? `Updated resource "${payload.name}" on the public Resources page.`
+        : `Added "${payload.name}" to the public Resources page.`
+    );
+    resetResourceForm();
+    await refreshAllData();
+  }
+
+  function requestDeleteResource(item: ResourceItem) {
+    setPendingDelete({
+      title: 'Delete Collector Resource?',
+      message: `Remove "${item.name}" (${item.category}) from the public Collector Resources directory?`,
+      onConfirm: async () => {
+        const supabase = getSupabaseClient();
+        if (!supabase) return;
+        const { error } = await supabase.from('resources').delete().eq('id', item.id);
+        if (error) {
+          notify('error', `Could not delete resource: ${error.message}`);
+          return;
+        }
+        if (editingResourceId === item.id) {
+          resetResourceForm();
+        }
+        notify('success', `Deleted resource "${item.name}".`);
+        await refreshAllData();
+      },
+    });
+  }
+
   function handleTabKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    const tabs: AdminTab[] = ['newsletters', 'meetings', 'notices', 'board', 'security'];
+    const tabs: AdminTab[] = ['newsletters', 'meetings', 'notices', 'resources', 'board', 'security'];
     const idx = tabs.indexOf(activeTab);
     if (e.key === 'ArrowRight') {
       e.preventDefault();
@@ -909,7 +1043,7 @@ export default function AdminPortal() {
       </div>
 
       {/* Summary Counts */}
-      <dl className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <dl className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         <div className="archival-card p-4">
           <dt className="text-xs font-bold uppercase tracking-wider text-ink-600">Newsletter PDFs</dt>
           <dd className="font-serif text-3xl font-bold text-navy-900 tabular-nums mt-1">
@@ -932,6 +1066,12 @@ export default function AdminPortal() {
           <dt className="text-xs font-bold uppercase tracking-wider text-ink-600">Member Documents</dt>
           <dd className="font-serif text-3xl font-bold text-navy-900 tabular-nums mt-1">
             {documents.length}
+          </dd>
+        </div>
+        <div className="archival-card p-4">
+          <dt className="text-xs font-bold uppercase tracking-wider text-ink-600">Collector Resources</dt>
+          <dd className="font-serif text-3xl font-bold text-navy-900 tabular-nums mt-1">
+            {resources.length}
           </dd>
         </div>
       </dl>
@@ -963,6 +1103,7 @@ export default function AdminPortal() {
             { id: 'newsletters', label: 'Newsletters (PDF)', Icon: BookOpen },
             { id: 'meetings', label: 'Meetings & Coin Show', Icon: Calendar },
             { id: 'notices', label: 'Notices & Member Docs', Icon: Megaphone },
+            { id: 'resources', label: 'Resources', Icon: Link2 },
             { id: 'board', label: 'Executive Board', Icon: Users },
             { id: 'security', label: 'Member Password', Icon: KeyRound },
           ] as const
@@ -1832,7 +1973,276 @@ export default function AdminPortal() {
         </div>
       </section>
 
-      {/* PANEL 4: EXECUTIVE BOARD */}
+      {/* PANEL 4: COLLECTOR RESOURCES */}
+      <section
+        id="admin-panel-resources"
+        role="tabpanel"
+        aria-labelledby="admin-tab-resources"
+        hidden={activeTab !== 'resources'}
+        className="grid gap-8 lg:grid-cols-12 items-start"
+      >
+        <form
+          onSubmit={handleSaveResource}
+          aria-labelledby="resource-form-heading"
+          className="lg:col-span-5 archival-card p-6 space-y-4"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2
+              id="resource-form-heading"
+              className="font-serif text-xl font-bold text-navy-900 flex items-center gap-2"
+            >
+              <Link2 className="w-5 h-5 text-bronze-700" aria-hidden="true" />
+              {editingResourceId ? 'Edit Collector Resource' : 'Add Collector Resource'}
+            </h2>
+            {editingResourceId && (
+              <button
+                type="button"
+                onClick={resetResourceForm}
+                className="text-xs font-semibold text-bronze-800 underline cursor-pointer"
+              >
+                Cancel edit
+              </button>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="res-name" className="block text-sm font-bold text-navy-900 mb-1">
+              Resource Name <span aria-hidden="true">*</span>
+            </label>
+            <input
+              id="res-name"
+              type="text"
+              required
+              value={resName}
+              onChange={(e) => setResName(e.target.value)}
+              placeholder="e.g., Royal Canadian Numismatic Association (RCNA)"
+              className="w-full"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="res-url" className="block text-sm font-bold text-navy-900 mb-1">
+              Website URL or Email <span aria-hidden="true">*</span>
+            </label>
+            <p id="res-url-hint" className="text-xs text-ink-600 mb-1">
+              Enter a full link (<code>https://…</code>) or email address (<code>mailto:…</code>).
+            </p>
+            <input
+              id="res-url"
+              type="text"
+              required
+              aria-describedby="res-url-hint"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={resUrl}
+              onChange={(e) => setResUrl(e.target.value)}
+              placeholder="https://example.ca/ or dealer@example.ca"
+              className="w-full"
+            />
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="res-category" className="block text-sm font-bold text-navy-900 mb-1">
+                Category <span aria-hidden="true">*</span>
+              </label>
+              <select
+                id="res-category"
+                value={resCategory}
+                onChange={(e) => setResCategory(e.target.value as ResourceCategoryName)}
+                className="w-full"
+              >
+                {RESOURCE_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="res-region" className="block text-sm font-bold text-navy-900 mb-1">
+                Region (optional)
+              </label>
+              <input
+                id="res-region"
+                type="text"
+                value={resRegion}
+                onChange={(e) => setResRegion(e.target.value)}
+                placeholder="e.g., Winnipeg, MB or Canada"
+                className="w-full"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="res-desc" className="block text-sm font-bold text-navy-900 mb-1">
+              Description <span aria-hidden="true">*</span>
+            </label>
+            <textarea
+              id="res-desc"
+              rows={3}
+              required
+              value={resDescription}
+              onChange={(e) => setResDescription(e.target.value)}
+              placeholder="Brief helpful description for collectors…"
+              className="w-full"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 items-center">
+            <div>
+              <label htmlFor="res-order" className="block text-sm font-bold text-navy-900 mb-1">
+                Sort Order
+              </label>
+              <input
+                id="res-order"
+                type="number"
+                value={resSortOrder}
+                onChange={(e) => setResSortOrder(e.target.value)}
+                className="w-full tabular-nums"
+              />
+            </div>
+            <div className="flex items-center gap-2.5 pt-6">
+              <input
+                id="res-published"
+                type="checkbox"
+                checked={resPublished}
+                onChange={(e) => setResPublished(e.target.checked)}
+                className="w-5 h-5"
+              />
+              <label htmlFor="res-published" className="text-sm font-semibold text-navy-900">
+                Visible on public site
+              </label>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingResource}
+            className="w-full min-h-[48px] px-5 py-2.5 rounded-md bg-navy-900 text-white font-bold text-sm hover:bg-navy-800 disabled:opacity-60 cursor-pointer"
+          >
+            {savingResource
+              ? 'Saving…'
+              : editingResourceId
+                ? 'Save Resource Changes'
+                : 'Add Collector Resource'}
+          </button>
+        </form>
+
+        <div className="lg:col-span-7 archival-card p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-serif text-xl font-bold text-navy-900">
+              Collector Resources ({resources.length})
+            </h2>
+            <a
+              href={withBase('/resources')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-bronze-800 hover:text-navy-900 underline underline-offset-4"
+            >
+              View public page
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            </a>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-12">
+            <div className="sm:col-span-7 relative">
+              <label htmlFor="admin-res-search" className="visually-hidden">
+                Search resources to edit
+              </label>
+              <Search
+                className="w-4 h-4 text-ink-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="admin-res-search"
+                type="search"
+                value={resSearch}
+                onChange={(e) => setResSearch(e.target.value)}
+                placeholder="Filter by name, region, or URL…"
+                className="w-full pl-10"
+              />
+            </div>
+            <div className="sm:col-span-5">
+              <label htmlFor="admin-res-cat-filter" className="visually-hidden">
+                Filter by category
+              </label>
+              <select
+                id="admin-res-cat-filter"
+                value={resCategoryFilter}
+                onChange={(e) =>
+                  setResCategoryFilter(e.target.value as 'All' | ResourceCategoryName)
+                }
+                className="w-full"
+              >
+                <option value="All">All Categories</option>
+                {RESOURCE_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <p role="status" aria-live="polite" className="text-xs text-ink-600">
+            Showing <strong className="text-navy-900 tabular-nums">{filteredResources.length}</strong>{' '}
+            of <span className="tabular-nums">{resources.length}</span> resources
+          </p>
+
+          {filteredResources.length === 0 ? (
+            <p className="text-sm text-ink-600 py-4">No resources match that filter.</p>
+          ) : (
+            <ul className="divide-y divide-parchment-200 list-none p-0 m-0 max-h-[36rem] overflow-y-auto pr-1">
+              {filteredResources.map((item) => (
+                <li key={item.id} className="py-3.5 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold uppercase tracking-wider bg-navy-100 text-navy-900 px-2 py-0.5 rounded">
+                        {item.category}
+                      </span>
+                      {item.region && (
+                        <span className="text-xs font-semibold bg-parchment-100 text-ink-700 px-2 py-0.5 rounded">
+                          {item.region}
+                        </span>
+                      )}
+                      {!item.is_published && (
+                        <span className="text-xs font-bold uppercase tracking-wider bg-gold-100 text-bronze-800 px-2 py-0.5 rounded">
+                          Hidden
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-serif font-bold text-navy-900 mt-1">{item.name}</p>
+                    <p className="text-xs text-bronze-800 truncate">{item.url}</p>
+                    <p className="text-xs text-ink-600 mt-0.5 line-clamp-2">{item.description}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => startEditResource(item)}
+                      aria-label={`Edit ${item.name}`}
+                      className="inline-flex items-center gap-1 min-h-[38px] px-3 py-1 rounded border border-parchment-300 bg-white text-xs font-semibold text-navy-900 hover:bg-parchment-100 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => requestDeleteResource(item)}
+                      aria-label={`Delete ${item.name}`}
+                      className="inline-flex items-center gap-1 min-h-[38px] px-3 py-1 rounded border border-crimson-700/35 text-crimson-700 text-xs font-semibold hover:bg-crimson-100 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      Delete
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      {/* PANEL 5: EXECUTIVE BOARD */}
       <section
         id="admin-panel-board"
         role="tabpanel"
