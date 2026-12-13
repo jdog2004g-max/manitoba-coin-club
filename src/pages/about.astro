@@ -1,0 +1,188 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import LiveBoardRoster from '@/components/LiveBoardRoster';
+import { AFFILIATIONS, CLUB_INFO, COLLECTING_AREAS, CORE_VALUES } from '@/data/clubData';
+---
+
+<BaseLayout
+  title="About MCC & Contact"
+  description="History, mission, core values, Executive Board, and contact information for the Manitoba Coin Club Incorporated — serving Manitoba numismatists since 1954."
+>
+  <section class="bg-navy-900 text-white py-12 sm:py-16 border-b-2 border-gold-400/40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <p class="text-xs font-bold uppercase tracking-[0.16em] text-gold-300">
+        Founded {CLUB_INFO.foundedYear} · Incorporated {CLUB_INFO.incorporatedYear}
+      </p>
+      <h1 class="font-serif text-3xl sm:text-5xl font-bold text-white mt-2">
+        About &amp; Contact
+      </h1>
+      <p class="mt-3 text-lg text-navy-100/90 max-w-3xl leading-relaxed">
+        The {CLUB_INFO.legalName} ({CLUB_INFO.acronym}) is a not-for-profit educational and hobby
+        organization dedicated to promoting the art and science of numismatics in Manitoba.
+      </p>
+    </div>
+  </section>
+
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-16">
+    <!-- History & Mission -->
+    <section aria-labelledby="history-heading" class="grid gap-8 lg:grid-cols-12 items-start">
+      <div class="lg:col-span-7 space-y-4">
+        <h2 id="history-heading" class="font-serif text-2xl sm:text-3xl font-bold text-navy-900">
+          Our Heritage &amp; Mission
+        </h2>
+        <p class="text-ink-700 leading-relaxed">
+          Founded in <strong>{CLUB_INFO.foundedYear}</strong> and incorporated in{' '}
+          <strong>{CLUB_INFO.incorporatedYear}</strong>, Manitoba Coin Club has connected collectors
+          across Winnipeg, rural Manitoba, and out-of-province communities for more than seven
+          decades. Today our membership stands at roughly <strong>100 collectors</strong> ranging
+          from youth beginners to lifelong researchers and specialists.
+        </p>
+        <p class="text-ink-700 leading-relaxed">
+          MCC is a proud <strong>Charter Member</strong> of the Royal Canadian Numismatic
+          Association (RCNA), hosted the national <strong>2013 RCNA Convention</strong> in Winnipeg,
+          and maintains active memberships with the Ontario Numismatic Association (ONA) and the
+          American Numismatic Association (ANA).
+        </p>
+        <p class="text-sm text-ink-600 bg-parchment-100/75 border border-parchment-200 rounded-md p-4">
+          <strong>Historical Timeline Note:</strong> Additional historical milestones and archival
+          highlights since 1954 can be expanded here once reviewed by the Executive Board (<code>[TBD]</code>).
+        </p>
+      </div>
+
+      <aside class="lg:col-span-5 archival-card p-6 space-y-4">
+        <h3 class="font-serif text-xl font-bold text-navy-900">What Our Members Collect</h3>
+        <ul class="space-y-3 list-none p-0 m-0 text-sm text-ink-700">
+          {
+            COLLECTING_AREAS.map((area) => (
+              <li class="border-b border-parchment-200 last:border-b-0 pb-3 last:pb-0">
+                <strong class="text-navy-900 block font-semibold">{area.title}</strong>
+                <span>{area.items}</span>
+              </li>
+            ))
+          }
+        </ul>
+      </aside>
+    </section>
+
+    <!-- Core Values -->
+    <section aria-labelledby="values-heading" class="space-y-5">
+      <h2 id="values-heading" class="font-serif text-2xl sm:text-3xl font-bold text-navy-900">
+        Our Five Core Values
+      </h2>
+      <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {
+          CORE_VALUES.map((val, i) => (
+            <article class="archival-card p-6">
+              <p class="text-xs font-bold uppercase tracking-[0.14em] text-bronze-800 tabular-nums">
+                Value 0{i + 1}
+              </p>
+              <h3 class="font-serif text-xl font-bold text-navy-900 mt-1">{val.title}</h3>
+              <p class="mt-2 text-sm text-ink-700 leading-relaxed">{val.description}</p>
+            </article>
+          ))
+        }
+      </div>
+    </section>
+
+    <hr class="reeded-rule" />
+
+    <!-- Dynamic Executive Board Roster (live from Supabase site_settings) -->
+    <LiveBoardRoster client:load />
+
+    <hr class="reeded-rule" />
+
+    <!-- Contact Details -->
+    <section id="contact" aria-labelledby="contact-heading" class="scroll-mt-24 space-y-6">
+      <div>
+        <h2 id="contact-heading" class="font-serif text-2xl sm:text-3xl font-bold text-navy-900">
+          Contact Manitoba Coin Club
+        </h2>
+        <p class="mt-1 text-ink-700">
+          Reach our volunteer officers directly by email or postal mail, or visit us in person at
+          our next monthly meeting.
+        </p>
+      </div>
+
+      <div class="grid gap-6 md:grid-cols-3">
+        <article class="archival-card p-6 space-y-2">
+          <p class="text-xs font-bold uppercase tracking-[0.12em] text-bronze-800">
+            General &amp; Club Inquiries
+          </p>
+          <h3 class="font-serif text-xl font-bold text-navy-900">Club President</h3>
+          <p class="text-sm text-ink-700">
+            Questions about visiting a meeting, speaking, coin shows, or general club business.
+          </p>
+          <p class="pt-2">
+            <a
+              href={`mailto:${CLUB_INFO.emails.president}`}
+              class="font-semibold text-navy-900 hover:text-bronze-800 underline underline-offset-4 break-all"
+            >
+              {CLUB_INFO.emails.president}
+            </a>
+          </p>
+        </article>
+
+        <article class="archival-card p-6 space-y-2">
+          <p class="text-xs font-bold uppercase tracking-[0.12em] text-bronze-800">
+            Membership &amp; e-Transfers
+          </p>
+          <h3 class="font-serif text-xl font-bold text-navy-900">Club Treasurer</h3>
+          <p class="text-sm text-ink-700">
+            New memberships, annual renewals, receipts, and Interac e-Transfer arrangements.
+          </p>
+          <p class="pt-2">
+            <a
+              href={`mailto:${CLUB_INFO.emails.treasurer}`}
+              class="font-semibold text-navy-900 hover:text-bronze-800 underline underline-offset-4 break-all"
+            >
+              {CLUB_INFO.emails.treasurer}
+            </a>
+          </p>
+        </article>
+
+        <article class="archival-card p-6 space-y-2">
+          <p class="text-xs font-bold uppercase tracking-[0.12em] text-bronze-800">
+            Postal Mail &amp; Website
+          </p>
+          <h3 class="font-serif text-xl font-bold text-navy-900">Mailing Address</h3>
+          <address class="not-italic text-sm text-ink-700 leading-relaxed">
+            Manitoba Coin Club Inc.<br />
+            P.O. Box 321, Main Post Office<br />
+            Winnipeg, MB R3C 2H6, Canada
+          </address>
+          <p class="pt-1 text-sm text-ink-700">
+            Website feedback:{' '}
+            <a
+              href={`mailto:${CLUB_INFO.emails.webmaster}`}
+              class="font-semibold text-navy-900 hover:text-bronze-800 underline underline-offset-4 break-all"
+            >
+              {CLUB_INFO.emails.webmaster}
+            </a>
+          </p>
+        </article>
+      </div>
+
+      <!-- Affiliations Summary -->
+      <div class="archival-card p-6 bg-parchment-100/60">
+        <h3 class="font-serif text-lg font-bold text-navy-900">Affiliated Numismatic Organizations</h3>
+        <ul class="mt-3 flex flex-wrap gap-3 list-none p-0 m-0">
+          {
+            AFFILIATIONS.map((org) => (
+              <li>
+                <a
+                  href={org.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center gap-2 min-h-[40px] px-3.5 py-1.5 rounded-md bg-white border border-parchment-200 text-sm font-semibold text-navy-900 hover:border-bronze-600 no-underline"
+                >
+                  <span>{org.acronym}</span>
+                  <span class="text-xs font-normal text-ink-600">({org.status})</span>
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </section>
+  </div>
+</BaseLayout>

@@ -1,0 +1,29 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import AdminPortal from '@/components/AdminPortal';
+---
+
+<BaseLayout
+  title="Executive Admin Portal"
+  description="Secure administration dashboard for Manitoba Coin Club officers to upload Bison Tales newsletters, manage meetings and coin show details, post notices, and rotate the shared member password."
+  noIndex={true}
+>
+  <section class="bg-navy-900 text-white py-10 sm:py-14 border-b-2 border-gold-400/40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <p class="text-xs font-bold uppercase tracking-[0.16em] text-gold-300">
+        Club Administration
+      </p>
+      <h1 class="font-serif text-3xl sm:text-5xl font-bold text-white mt-2">
+        Executive Admin Portal
+      </h1>
+      <p class="mt-3 text-base sm:text-lg text-navy-100/90 max-w-3xl leading-relaxed">
+        Upload monthly newsletter PDFs, manage upcoming meetings and Annual Coin Show details,
+        update the Executive Board roster, and rotate the Members Area password.
+      </p>
+    </div>
+  </section>
+
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+    <AdminPortal client:load />
+  </div>
+</BaseLayout>

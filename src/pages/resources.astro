@@ -1,0 +1,34 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import ResourceDirectory from '@/components/ResourceDirectory';
+---
+
+<BaseLayout
+  title="Collector Resources & Links"
+  description="Curated Canadian and world numismatic resources for Manitoba Coin Club members and visitors: reference catalogues, grading services, sister clubs, Manitoba dealers, and world mints."
+>
+  <section class="bg-navy-900 text-white py-12 sm:py-16 border-b-2 border-gold-400/40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <p class="text-xs font-bold uppercase tracking-[0.16em] text-gold-300">
+        Numismatic Reference Directory
+      </p>
+      <h1 class="font-serif text-3xl sm:text-5xl font-bold text-white mt-2">
+        Collector Resources
+      </h1>
+      <p class="mt-3 text-lg text-navy-100/90 max-w-3xl leading-relaxed">
+        Trusted references for identifying, grading, researching, and valuing coins, banknotes, and
+        exonumia—alongside Manitoba dealers, neighbouring Western Canadian clubs, and world mints.
+      </p>
+    </div>
+  </section>
+
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
+    <ResourceDirectory client:load />
+
+    <p class="mt-12 text-xs text-ink-600 border-t border-parchment-200 pt-6">
+      <strong>Disclaimer:</strong> External links are provided as an educational convenience to
+      collectors. Inclusion of a dealer, publication, or website does not constitute a formal
+      endorsement or commercial guarantee by Manitoba Coin Club Incorporated.
+    </p>
+  </div>
+</BaseLayout>

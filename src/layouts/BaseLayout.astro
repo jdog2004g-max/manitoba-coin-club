@@ -1,0 +1,86 @@
+---
+import '@/styles/global.css';
+import Header from '@/components/Header.astro';
+import Footer from '@/components/Footer.astro';
+import { CLUB_INFO } from '@/data/clubData';
+import { withBase } from '@/lib/paths';
+
+interface Props {
+  title: string;
+  description: string;
+  noIndex?: boolean;
+}
+
+const { title, description, noIndex = false } = Astro.props;
+const fullTitle = title.includes('Manitoba Coin Club')
+  ? title
+  : `${title} | Manitoba Coin Club`;
+
+const canonicalUrl = Astro.site
+  ? new URL(Astro.url.pathname, Astro.site).toString()
+  : Astro.url.href;
+
+const organizationLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Organization',
+  name: CLUB_INFO.legalName,
+  alternateName: 'MCC',
+  url: 'https://manitobacoinclub.org',
+  foundingDate: String(CLUB_INFO.foundedYear),
+  email: CLUB_INFO.emails.president,
+  address: {
+    '@type': 'PostalAddress',
+    postOfficeBoxNumber: 'P.O. Box 321, Main Post Office',
+    addressLocality: 'Winnipeg',
+    addressRegion: 'MB',
+    postalCode: 'R3C 2H6',
+    addressCountry: 'CA',
+  },
+};
+---
+
+<!doctype html>
+<html lang="en-CA">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonicalUrl} />
+    <link rel="icon" type="image/svg+xml" href={withBase('/favicon.svg')} />
+    <meta name="theme-color" content="#102136" />
+    {noIndex && <meta name="robots" content="noindex, nofollow" />}
+
+    <!-- Open Graph & Social Sharing -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Manitoba Coin Club Incorporated" />
+    <meta property="og:locale" content="en_CA" />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content={fullTitle} />
+    <meta name="twitter:description" content={description} />
+
+    <!-- Heritage Serif + Legible Sans Typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&family=Source+Sans+3:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <script type="application/ld+json" set:html={JSON.stringify(organizationLd)} />
+  </head>
+  <body class="min-h-screen flex flex-col bg-parchment-50 text-ink-900">
+    <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+
+    <Header />
+
+    <main id="main-content" tabindex="-1" class="flex-1 focus:outline-none">
+      <slot />
+    </main>
+
+    <Footer />
+  </body>
+</html>

@@ -1,0 +1,100 @@
+export const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+/**
+ * Parse a YYYY-MM-DD date string in local calendar terms without UTC timezone shift.
+ */
+export function parseLocalDate(isoDate: string): Date {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  return new Date(year, (month || 1) - 1, day || 1);
+}
+
+export function formatLongDate(isoDate: string): string {
+  const d = parseLocalDate(isoDate);
+  return new Intl.DateTimeFormat('en-CA', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  }).format(d);
+}
+
+export function formatShortDate(isoDate: string): string {
+  const d = parseLocalDate(isoDate);
+  return new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  }).format(d);
+}
+
+export function formatMonthYear(year: number, month: number): string {
+  const name = MONTH_NAMES[month - 1] ?? `Month ${month}`;
+  return `${name} ${year}`;
+}
+
+export function getTodayIsoLocal(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function formatBytes(bytes: number | null | undefined): string {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * Generates an RFC 5545 .ics calendar file string for a club meeting.
+ */
+export function buildMeetingIcs(meeting: {
+  meeting_date: string;
+  title: string;
+  location_name: string;
+  location_address: string;
+  speaker_name?: string | null;
+  speaker_topic?: string | null;
+  notes?: string | null;
+}): string {
+  const compact = meeting.meeting_date.replaceAll('-', '');
+  const details = [
+    meeting.speaker_topic && meeting.speaker_topic !== '[TBD]'
+      ? `Presentation: ${meeting.speaker_topic}${meeting.speaker_name && meeting.speaker_name !== '[TBD]' ? ` by ${meeting.speaker_name}` : ''}`
+      : null,
+    meeting.notes || null,
+    'Manitoba Coin Club Incorporated (MCC) — https://manitobacoinclub.org',
+  ]
+    .filter(Boolean)
+    .join('\\n');
+
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Manitoba Coin Club Inc.//Website//EN',
+    'BEGIN:VEVENT',
+    `UID:mcc-meeting-${compact}@manitobacoinclub.org`,
+    `DTSTART;TZID=America/Winnipeg:${compact}T140000`,
+    `DTEND;TZID=America/Winnipeg:${compact}T163000`,
+    `SUMMARY:Manitoba Coin Club — ${meeting.title}`,
+    `LOCATION:${meeting.location_name}, ${meeting.location_address}`,
+    `DESCRIPTION:${details}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+}

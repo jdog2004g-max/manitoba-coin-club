@@ -1,0 +1,19 @@
+# Build output
+dist/
+.astro/
+
+# Dependencies
+node_modules/
+
+# Environment variables (never commit local secrets)
+.env
+.env.*
+!.env.example
+
+# macOS / OS
+.DS_Store
+Thumbs.db
+
+# Logs
+npm-debug.log*
+*.log

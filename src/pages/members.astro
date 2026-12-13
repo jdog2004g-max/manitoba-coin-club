@@ -1,0 +1,29 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import MembersPortal from '@/components/MembersPortal';
+---
+
+<BaseLayout
+  title="Members Area — Bison Tales Archive & Club Info"
+  description="Password-protected Manitoba Coin Club Members Area featuring the monthly Bison Tales PDF newsletter archive, meeting minutes, member notices, and club lists."
+  noIndex={true}
+>
+  <section class="bg-navy-900 text-white py-10 sm:py-14 border-b-2 border-gold-400/40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <p class="text-xs font-bold uppercase tracking-[0.16em] text-gold-300">
+        Members-Only Portal
+      </p>
+      <h1 class="font-serif text-3xl sm:text-5xl font-bold text-white mt-2">
+        Members Area
+      </h1>
+      <p class="mt-3 text-base sm:text-lg text-navy-100/90 max-w-3xl leading-relaxed">
+        Access monthly PDF editions of <em>Bison Tales</em>, meeting minutes, member-only notices,
+        and club library or auction lists.
+      </p>
+    </div>
+  </section>
+
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+    <MembersPortal client:load />
+  </div>
+</BaseLayout>

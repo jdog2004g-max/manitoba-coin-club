@@ -1,0 +1,161 @@
+---
+import ClubCrest from '@/components/ClubCrest.astro';
+import { AFFILIATIONS, CLUB_INFO } from '@/data/clubData';
+import { withBase } from '@/lib/paths';
+
+const year = new Date().getFullYear();
+---
+
+<footer class="bg-navy-950 text-navy-100 mt-20 border-t-4 border-gold-400/70">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
+    <div class="grid gap-10 md:grid-cols-2 lg:grid-cols-4">
+      <!-- Brand & Heritage -->
+      <div class="lg:col-span-1 space-y-4">
+        <div class="flex items-center gap-3">
+          <ClubCrest size={48} decorative={true} class="shrink-0" />
+          <div>
+            <p class="font-serif text-lg font-bold text-white leading-tight">
+              {CLUB_INFO.shortName}
+            </p>
+            <p class="text-xs uppercase tracking-[0.14em] text-gold-300 mt-0.5">
+              Founded {CLUB_INFO.foundedYear} · Inc. {CLUB_INFO.incorporatedYear}
+            </p>
+          </div>
+        </div>
+        <p class="text-sm text-navy-100/85 leading-relaxed">
+          A not-for-profit numismatic education and hobby club serving collectors across Manitoba
+          and beyond since {CLUB_INFO.foundedYear}.
+        </p>
+        <address class="not-italic text-sm text-navy-100/80 leading-relaxed">
+          <strong class="text-white block font-semibold">Postal Address</strong>
+          P.O. Box 321, Main Post Office<br />
+          Winnipeg, MB R3C 2H6, Canada
+        </address>
+      </div>
+
+      <!-- Explore -->
+      <nav aria-label="Footer" class="space-y-3">
+        <h2 class="font-serif text-base font-bold text-gold-300 tracking-wide uppercase">
+          Explore MCC
+        </h2>
+        <ul class="space-y-2 text-sm list-none p-0 m-0">
+          <li>
+            <a href={withBase('/')} class="text-navy-100 hover:text-gold-300 underline-offset-4 hover:underline">
+              Home
+            </a>
+          </li>
+          <li>
+            <a href={withBase('/meetings')} class="text-navy-100 hover:text-gold-300 underline-offset-4 hover:underline">
+              Meetings &amp; Annual Coin Show
+            </a>
+          </li>
+          <li>
+            <a href={withBase('/membership')} class="text-navy-100 hover:text-gold-300 underline-offset-4 hover:underline">
+              Membership &amp; Dues
+            </a>
+          </li>
+          <li>
+            <a href={withBase('/about')} class="text-navy-100 hover:text-gold-300 underline-offset-4 hover:underline">
+              About MCC &amp; Contact
+            </a>
+          </li>
+          <li>
+            <a href={withBase('/resources')} class="text-navy-100 hover:text-gold-300 underline-offset-4 hover:underline">
+              Collector Resources
+            </a>
+          </li>
+        </ul>
+      </nav>
+
+      <!-- Club Portals & Contacts -->
+      <div class="space-y-3">
+        <h2 class="font-serif text-base font-bold text-gold-300 tracking-wide uppercase">
+          Portals &amp; Contacts
+        </h2>
+        <ul class="space-y-2 text-sm list-none p-0 m-0">
+          <li>
+            <a href={withBase('/members')} class="text-gold-100 hover:text-gold-300 font-semibold underline-offset-4 hover:underline">
+              Members Area (Bison Tales Archive)
+            </a>
+          </li>
+          <li>
+            <a href={withBase('/admin')} class="text-navy-100/90 hover:text-gold-300 underline-offset-4 hover:underline">
+              Executive Admin Portal
+            </a>
+          </li>
+          <li class="pt-2">
+            <span class="text-navy-100/70 block text-xs uppercase tracking-wider">President</span>
+            <a href={`mailto:${CLUB_INFO.emails.president}`} class="text-navy-100 hover:text-gold-300 break-all">
+              {CLUB_INFO.emails.president}
+            </a>
+          </li>
+          <li>
+            <span class="text-navy-100/70 block text-xs uppercase tracking-wider">Treasurer</span>
+            <a href={`mailto:${CLUB_INFO.emails.treasurer}`} class="text-navy-100 hover:text-gold-300 break-all">
+              {CLUB_INFO.emails.treasurer}
+            </a>
+          </li>
+          <li>
+            <span class="text-navy-100/70 block text-xs uppercase tracking-wider">Webmaster</span>
+            <a href={`mailto:${CLUB_INFO.emails.webmaster}`} class="text-navy-100 hover:text-gold-300 break-all">
+              {CLUB_INFO.emails.webmaster}
+            </a>
+          </li>
+        </ul>
+      </div>
+
+      <!-- Affiliations -->
+      <div class="space-y-3">
+        <h2 class="font-serif text-base font-bold text-gold-300 tracking-wide uppercase">
+          Affiliations
+        </h2>
+        <p class="text-sm text-navy-100/80">
+          Proudly affiliated with leading Canadian and international numismatic organizations:
+        </p>
+        <ul class="space-y-2.5 text-sm list-none p-0 m-0">
+          {
+            AFFILIATIONS.map((org) => (
+              <li>
+                <a
+                  href={org.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="group inline-flex flex-col text-navy-100 hover:text-gold-300 no-underline"
+                >
+                  <span class="font-semibold group-hover:underline underline-offset-4">
+                    {org.acronym} — {org.name}
+                  </span>
+                  <span class="text-xs text-gold-300/90">{org.status}</span>
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </div>
+
+    <hr class="reeded-rule-gold my-8" />
+
+    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-navy-100/75">
+      <p>
+        &copy; {year} {CLUB_INFO.legalName} ({CLUB_INFO.acronym}). All rights reserved.
+      </p>
+      <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <a href={withBase('/privacy')} class="text-navy-100/85 hover:text-gold-300 underline-offset-4 hover:underline">
+          Privacy Policy
+        </a>
+        <a href={withBase('/accessibility')} class="text-navy-100/85 hover:text-gold-300 underline-offset-4 hover:underline">
+          Accessibility Policy
+        </a>
+        <a
+          href={CLUB_INFO.meetingVenueMapsUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="text-navy-100/85 hover:text-gold-300 underline-offset-4 hover:underline"
+        >
+          Royal Canadian Mint Map
+        </a>
+      </div>
+    </div>
+  </div>
+</footer>

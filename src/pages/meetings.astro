@@ -1,0 +1,109 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import LiveMeetingsSchedule from '@/components/LiveMeetingsSchedule';
+import { CLUB_INFO } from '@/data/clubData';
+import { withBase } from '@/lib/paths';
+---
+
+<BaseLayout
+  title="Meetings & Annual Coin Show"
+  description="Monthly Manitoba Coin Club meetings on the second Saturday of each month (Sept–June) at 2:00 PM at the Winnipeg Royal Canadian Mint, plus Annual Fall Coin Show information."
+>
+  <!-- Page Banner -->
+  <section class="bg-navy-900 text-white py-12 sm:py-16 border-b-2 border-gold-400/40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <p class="text-xs font-bold uppercase tracking-[0.16em] text-gold-300">
+        In-Person Gatherings &amp; Bourse
+      </p>
+      <h1 class="font-serif text-3xl sm:text-5xl font-bold text-white mt-2">
+        Meetings &amp; Events
+      </h1>
+      <p class="mt-3 text-lg text-navy-100/90 max-w-3xl leading-relaxed">
+        Members and guests are invited to our monthly meetings at the Winnipeg Royal Canadian Mint
+        on the <strong>second Saturday of each month at 2:00 PM</strong> (September through June,
+        with a summer break in July and August).
+      </p>
+    </div>
+  </section>
+
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-16">
+    <!-- Location & What Guests Can Expect -->
+    <section class="grid gap-8 lg:grid-cols-12 items-start" aria-labelledby="venue-heading">
+      <div class="lg:col-span-6 archival-card p-6 sm:p-8 space-y-4">
+        <p class="text-xs font-bold uppercase tracking-[0.14em] text-bronze-800">
+          Regular Meeting Venue
+        </p>
+        <h2 id="venue-heading" class="font-serif text-2xl sm:text-3xl font-bold text-navy-900">
+          {CLUB_INFO.meetingVenueName}
+        </h2>
+        <address class="not-italic text-ink-700 text-base leading-relaxed">
+          <strong class="text-navy-900 block">{CLUB_INFO.meetingVenueAddress}</strong>
+          Regular Schedule: Second Saturday of every month, September – June<br />
+          Start Time: <strong>2:00 PM Central</strong> (no meetings in July or August)
+        </address>
+
+        <div class="bg-parchment-50 border border-parchment-200 rounded-md p-4 text-sm text-ink-700 space-y-1.5">
+          <p class="font-semibold text-navy-900">Arrival &amp; Directions</p>
+          <p>
+            Located off Lagimodiere Boulevard (Route 20) near the Trans-Canada Highway in east
+            Winnipeg. Visitor parking and room check-in notes: <strong>[TBD — Executive to confirm entrance/check-in instructions]</strong>.
+          </p>
+        </div>
+
+        <div class="pt-2 flex flex-wrap gap-3">
+          <a
+            href={CLUB_INFO.meetingVenueMapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 rounded-md bg-navy-900 text-white font-semibold text-sm hover:bg-navy-800 no-underline"
+          >
+            Open in Google Maps
+          </a>
+          <a
+            href={withBase('/about#contact')}
+            class="inline-flex items-center justify-center min-h-[44px] px-4 py-2.5 rounded-md border border-parchment-300 bg-white text-navy-900 font-semibold text-sm hover:bg-parchment-100 no-underline"
+          >
+            Ask a Question Before Visiting
+          </a>
+        </div>
+      </div>
+
+      <div class="lg:col-span-6 archival-card p-6 sm:p-8 space-y-4">
+        <p class="text-xs font-bold uppercase tracking-[0.14em] text-bronze-800">
+          First-Time Visitors Welcome
+        </p>
+        <h2 class="font-serif text-2xl sm:text-3xl font-bold text-navy-900">
+          What Guests Can Expect
+        </h2>
+        <p class="text-ink-700 leading-relaxed">
+          You do not need to be a member—or an expert—to attend a meeting as a guest. Come meet
+          fellow collectors, bring a coin or banknote you’d like to learn about, and enjoy an
+          afternoon of numismatics.
+        </p>
+        <ul class="space-y-2.5 text-sm sm:text-base text-ink-700 pl-5 list-disc">
+          <li>
+            <strong class="text-navy-900">Educational Presentations:</strong> Talks by club members
+            and guest speakers on Canadian coinage, grading, paper money, tokens, and history.
+          </li>
+          <li>
+            <strong class="text-navy-900">Show &amp; Tell and Mentorship:</strong> Share recent
+            finds, ask questions, and learn collecting best practices from seasoned numismatists.
+          </li>
+          <li>
+            <strong class="text-navy-900">Club Auctions &amp; Draws:</strong> Friendly member
+            auctions and meeting draws where collectors buy, trade, and add to their sets.
+          </li>
+          <li>
+            <strong class="text-navy-900">Free Informal Appraisals:</strong> Experienced members are
+            happy to help identify coins and discuss general collector value.
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <hr class="reeded-rule" />
+
+    <!-- Live Meetings Table + Annual Coin Show -->
+    <LiveMeetingsSchedule client:load />
+  </div>
+</BaseLayout>

@@ -1,0 +1,71 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import { CLUB_INFO } from '@/data/clubData';
+---
+
+<BaseLayout
+  title="Accessibility Policy"
+  description="Accessibility commitment of Manitoba Coin Club Incorporated under the Accessibility for Manitobans Act (AMA) and WCAG 2.1 Level AA web standards."
+>
+  <section class="bg-navy-900 text-white py-10 sm:py-14 border-b-2 border-gold-400/40">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+      <p class="text-xs font-bold uppercase tracking-[0.16em] text-gold-300">Club Policies</p>
+      <h1 class="font-serif text-3xl sm:text-4xl font-bold text-white mt-2">
+        Accessibility Statement &amp; Plan
+      </h1>
+      <p class="mt-2 text-sm text-navy-100/85">
+        {CLUB_INFO.legalName} ({CLUB_INFO.acronym})
+      </p>
+    </div>
+  </section>
+
+  <article class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8 text-ink-700">
+    <section class="archival-card p-6 sm:p-8 space-y-4">
+      <h2 class="font-serif text-2xl font-bold text-navy-900">Statement of Commitment</h2>
+      <p>
+        Manitoba Coin Club, Incorporated (MCC) is committed to providing a welcoming, barrier-free
+        environment for all members, guests, and visitors attending our monthly meetings,
+        educational displays, numismatic shows, and online services. As a volunteer non-profit club,
+        we uphold the requirements of the <strong>Accessibility for Manitobans Act (AMA)</strong>,
+        including the Customer Service Standard and the Information and Communications Standard.
+      </p>
+    </section>
+
+    <section class="archival-card p-6 sm:p-8 space-y-4">
+      <h2 class="font-serif text-2xl font-bold text-navy-900">Web Accessibility Standards</h2>
+      <p>
+        This website is designed to conform to <strong>WCAG 2.1 Level AA</strong> guidelines,
+        including:
+      </p>
+      <ul class="list-disc pl-5 space-y-1.5">
+        <li>Semantic HTML landmarks, single-level heading outlines, and skip-to-content links</li>
+        <li>High colour contrast across text, buttons, form controls, and focus indicators</li>
+        <li>Full keyboard operability across navigation, tabs, filters, and modal dialogs</li>
+        <li>Responsive, mobile-first typography that supports browser zoom without layout breakage</li>
+        <li>Respect for user motion preferences (<code>prefers-reduced-motion</code>)</li>
+      </ul>
+    </section>
+
+    <section class="archival-card p-6 sm:p-8 space-y-4">
+      <h2 class="font-serif text-2xl font-bold text-navy-900">
+        Accessible Formats &amp; Feedback
+      </h2>
+      <p>
+        MCC is a volunteer-run organization with no paid staff and meets at accessible public venues
+        such as the Winnipeg Royal Canadian Mint and the West St. Paul Access Recreation Centre.
+        Upon request, MCC will work with individuals to provide publicly available club documents in
+        an accessible format or with communication supports.
+      </p>
+      <p>
+        To request an accessible format or share accessibility feedback, please email{' '}
+        <a
+          href={`mailto:${CLUB_INFO.emails.president}`}
+          class="text-bronze-800 font-semibold underline underline-offset-4"
+        >
+          {CLUB_INFO.emails.president}
+        </a>{' '}
+        or write to {CLUB_INFO.postalAddress}.
+      </p>
+    </section>
+  </article>
+</BaseLayout>
