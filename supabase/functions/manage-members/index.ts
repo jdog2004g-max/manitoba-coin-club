@@ -1,0 +1,454 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,29}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function jsonResponse(body: Record<string, unknown>, status: number) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...corsHeaders,
+      "Content-Type": "application/json",
+    },
+  });
+}
+
+function normalizeUsername(raw: string): string {
+  return raw.trim().replace(/^@+/, "").toLowerCase();
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed." }, 405);
+  }
+
+  try {
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+
+    if (!supabaseUrl || !serviceRoleKey) {
+      return jsonResponse({ error: "Server configuration missing." }, 500);
+    }
+
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      return jsonResponse({ error: "Missing authorization token." }, 401);
+    }
+
+    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
+    // 1. Verify caller identity & admin role
+    const {
+      data: { user: caller },
+      error: userError,
+    } = await supabaseAdmin.auth.getUser(token);
+
+    if (userError || !caller) {
+      return jsonResponse({ error: "Invalid or expired session." }, 401);
+    }
+
+    const { data: callerRole, error: roleError } = await supabaseAdmin
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", caller.id)
+      .maybeSingle();
+
+    if (roleError || callerRole?.role !== "admin") {
+      return jsonResponse({ error: "Forbidden: administrator privileges required." }, 403);
+    }
+
+    const payload = await req.json().catch(() => null);
+    const action = typeof payload?.action === "string" ? payload.action : "";
+
+    // =========================================================================
+    // LIST ALL MEMBER ACCOUNTS
+    // =========================================================================
+    if (action === "list") {
+      const [profilesRes, rolesRes, postsRes, authListRes] = await Promise.all([
+        supabaseAdmin
+          .from("member_profiles")
+          .select("*")
+          .order("created_at", { ascending: false }),
+        supabaseAdmin.from("user_roles").select("user_id, role"),
+        supabaseAdmin
+          .from("bulletin_posts")
+          .select("author_id, created_at"),
+        supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
+      ]);
+
+      if (profilesRes.error) {
+        return jsonResponse({ error: profilesRes.error.message }, 500);
+      }
+
+      const roleMap = new Map<string, string>();
+      for (const r of rolesRes.data ?? []) {
+        roleMap.set(r.user_id, r.role);
+      }
+
+      const authMap = new Map<string, { email: string | null; last_sign_in_at: string | null }>();
+      for (const u of authListRes.data?.users ?? []) {
+        authMap.set(u.id, {
+          email: u.email ?? null,
+          last_sign_in_at: u.last_sign_in_at ?? null,
+        });
+      }
+
+      const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      const weeklyPostsMap = new Map<string, number>();
+      const totalPostsMap = new Map<string, number>();
+
+      for (const p of postsRes.data ?? []) {
+        totalPostsMap.set(p.author_id, (totalPostsMap.get(p.author_id) ?? 0) + 1);
+        if (new Date(p.created_at).getTime() >= sevenDaysAgo) {
+          weeklyPostsMap.set(p.author_id, (weeklyPostsMap.get(p.author_id) ?? 0) + 1);
+        }
+      }
+
+      const members = (profilesRes.data ?? []).map((mp) => {
+        const authInfo = authMap.get(mp.user_id);
+        return {
+          user_id: mp.user_id,
+          username: mp.username,
+          display_name: mp.display_name,
+          contact_email: mp.contact_email,
+          status: mp.status,
+          role: (roleMap.get(mp.user_id) ?? "member") as "member" | "admin",
+          approved_at: mp.approved_at,
+          admin_notes: mp.admin_notes,
+          created_at: mp.created_at,
+          last_sign_in_at: authInfo?.last_sign_in_at ?? null,
+          posts_last_7_days: weeklyPostsMap.get(mp.user_id) ?? 0,
+          posts_total: totalPostsMap.get(mp.user_id) ?? 0,
+        };
+      });
+
+      // Sort pending first, then active, then suspended; newest first within each group
+      const statusRank: Record<string, number> = { pending: 0, active: 1, suspended: 2 };
+      members.sort((a, b) => {
+        const diff = (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9);
+        if (diff !== 0) return diff;
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      });
+
+      return jsonResponse({ members }, 200);
+    }
+
+    // =========================================================================
+    // CREATE MEMBER ACCOUNT DIRECTLY
+    // =========================================================================
+    if (action === "create") {
+      const username =
+        typeof payload?.username === "string" ? normalizeUsername(payload.username) : "";
+      const displayName =
+        typeof payload?.displayName === "string" ? payload.displayName.trim() : "";
+      const contactEmail =
+        typeof payload?.contactEmail === "string" ? payload.contactEmail.trim().toLowerCase() : "";
+      const password = typeof payload?.password === "string" ? payload.password : "";
+      const role = payload?.role === "admin" ? "admin" : "member";
+      const status =
+        payload?.status === "pending" || payload?.status === "suspended"
+          ? payload.status
+          : "active";
+      const adminNotes =
+        typeof payload?.adminNotes === "string" ? payload.adminNotes.trim() : "";
+
+      if (!USERNAME_RE.test(username)) {
+        return jsonResponse(
+          {
+            error:
+              "Username must be 3–30 characters, start with a letter or number, and contain only lowercase letters, numbers, dots, hyphens, or underscores.",
+          },
+          400
+        );
+      }
+      if (displayName.length < 2 || displayName.length > 80) {
+        return jsonResponse({ error: "Display name must be 2–80 characters." }, 400);
+      }
+      if (contactEmail && !EMAIL_RE.test(contactEmail)) {
+        return jsonResponse({ error: "Contact email is not valid." }, 400);
+      }
+      if (password.length < 8 || password.length > 128) {
+        return jsonResponse({ error: "Password must be 8–128 characters." }, 400);
+      }
+
+      const { data: existingUsername } = await supabaseAdmin
+        .from("member_profiles")
+        .select("user_id")
+        .ilike("username", username)
+        .maybeSingle();
+
+      if (existingUsername) {
+        return jsonResponse({ error: `Username "${username}" is already in use.` }, 409);
+      }
+
+      const uniqueSuffix = crypto.randomUUID().slice(0, 8);
+      const internalAuthEmail = `u.${username}.${uniqueSuffix}@members.manitobacoinclub.org`;
+
+      const { data: created, error: createError } = await supabaseAdmin.auth.admin.createUser({
+        email: internalAuthEmail,
+        password,
+        email_confirm: true,
+        user_metadata: { username, display_name: displayName },
+      });
+
+      if (createError || !created.user) {
+        return jsonResponse({ error: createError?.message || "Failed to create account." }, 500);
+      }
+
+      const newUserId = created.user.id;
+      const { error: roleErr } = await supabaseAdmin.from("user_roles").insert({
+        user_id: newUserId,
+        role,
+        display_name: displayName,
+      });
+
+      if (roleErr) {
+        await supabaseAdmin.auth.admin.deleteUser(newUserId);
+        return jsonResponse({ error: roleErr.message }, 500);
+      }
+
+      const { error: profileErr } = await supabaseAdmin.from("member_profiles").insert({
+        user_id: newUserId,
+        username,
+        display_name: displayName,
+        contact_email: contactEmail || null,
+        status,
+        approved_at: status === "active" ? new Date().toISOString() : null,
+        approved_by: status === "active" ? caller.id : null,
+        admin_notes: adminNotes || null,
+      });
+
+      if (profileErr) {
+        await supabaseAdmin.auth.admin.deleteUser(newUserId);
+        return jsonResponse({ error: profileErr.message }, 500);
+      }
+
+      return jsonResponse({ success: true, userId: newUserId, username }, 201);
+    }
+
+    // =========================================================================
+    // UPDATE MEMBER ACCOUNT (Approve / Suspend / Edit Details / Change Role)
+    // =========================================================================
+    if (action === "update") {
+      const targetUserId = typeof payload?.userId === "string" ? payload.userId.trim() : "";
+      if (!targetUserId) {
+        return jsonResponse({ error: "Missing userId." }, 400);
+      }
+
+      const { data: existingProfile, error: lookupErr } = await supabaseAdmin
+        .from("member_profiles")
+        .select("*")
+        .eq("user_id", targetUserId)
+        .maybeSingle();
+
+      if (lookupErr || !existingProfile) {
+        return jsonResponse({ error: "Member account not found." }, 404);
+      }
+
+      const nextStatus =
+        typeof payload?.status === "string" &&
+        ["pending", "active", "suspended"].includes(payload.status)
+          ? payload.status
+          : existingProfile.status;
+
+      const nextRole =
+        payload?.role === "admin" || payload?.role === "member" ? payload.role : undefined;
+
+      if (targetUserId === caller.id) {
+        if (nextRole === "member") {
+          return jsonResponse(
+            { error: "You cannot remove administrator privileges from your own account." },
+            400
+          );
+        }
+        if (nextStatus !== "active") {
+          return jsonResponse({ error: "You cannot suspend your own administrator account." }, 400);
+        }
+      }
+
+      const nextUsername =
+        typeof payload?.username === "string" && payload.username.trim().length > 0
+          ? normalizeUsername(payload.username)
+          : existingProfile.username;
+
+      if (!USERNAME_RE.test(nextUsername)) {
+        return jsonResponse(
+          {
+            error:
+              "Username must be 3–30 characters, start with a letter or number, and contain only lowercase letters, numbers, dots, hyphens, or underscores.",
+          },
+          400
+        );
+      }
+
+      if (nextUsername !== existingProfile.username.toLowerCase()) {
+        const { data: dup } = await supabaseAdmin
+          .from("member_profiles")
+          .select("user_id")
+          .ilike("username", nextUsername)
+          .neq("user_id", targetUserId)
+          .maybeSingle();
+
+        if (dup) {
+          return jsonResponse({ error: `Username "${nextUsername}" is already taken.` }, 409);
+        }
+      }
+
+      const nextDisplayName =
+        typeof payload?.displayName === "string"
+          ? payload.displayName.trim()
+          : existingProfile.display_name;
+
+      if (nextDisplayName.length < 2 || nextDisplayName.length > 80) {
+        return jsonResponse({ error: "Display name must be 2–80 characters." }, 400);
+      }
+
+      const nextContactEmail =
+        typeof payload?.contactEmail === "string"
+          ? payload.contactEmail.trim().toLowerCase() || null
+          : existingProfile.contact_email;
+
+      if (nextContactEmail && !EMAIL_RE.test(nextContactEmail)) {
+        return jsonResponse({ error: "Contact email is not valid." }, 400);
+      }
+
+      const nextAdminNotes =
+        typeof payload?.adminNotes === "string"
+          ? payload.adminNotes.trim() || null
+          : existingProfile.admin_notes;
+
+      const becomingActive = nextStatus === "active" && existingProfile.status !== "active";
+
+      const { error: updateErr } = await supabaseAdmin
+        .from("member_profiles")
+        .update({
+          username: nextUsername,
+          display_name: nextDisplayName,
+          contact_email: nextContactEmail,
+          status: nextStatus,
+          admin_notes: nextAdminNotes,
+          approved_at: becomingActive ? new Date().toISOString() : existingProfile.approved_at,
+          approved_by: becomingActive ? caller.id : existingProfile.approved_by,
+        })
+        .eq("user_id", targetUserId);
+
+      if (updateErr) {
+        return jsonResponse({ error: updateErr.message }, 500);
+      }
+
+      if (nextRole) {
+        const { error: roleUpsertErr } = await supabaseAdmin.from("user_roles").upsert(
+          {
+            user_id: targetUserId,
+            role: nextRole,
+            display_name: nextDisplayName,
+          },
+          { onConflict: "user_id" }
+        );
+        if (roleUpsertErr) {
+          return jsonResponse({ error: roleUpsertErr.message }, 500);
+        }
+      } else {
+        await supabaseAdmin
+          .from("user_roles")
+          .update({ display_name: nextDisplayName })
+          .eq("user_id", targetUserId);
+      }
+
+      // Keep auth metadata & bulletin post author labels in sync
+      await supabaseAdmin.auth.admin.updateUserById(targetUserId, {
+        user_metadata: { username: nextUsername, display_name: nextDisplayName },
+      });
+
+      if (
+        nextUsername !== existingProfile.username ||
+        nextDisplayName !== existingProfile.display_name
+      ) {
+        await supabaseAdmin
+          .from("bulletin_posts")
+          .update({
+            author_username: nextUsername,
+            author_display_name: nextDisplayName,
+          })
+          .eq("author_id", targetUserId);
+      }
+
+      return jsonResponse({ success: true }, 200);
+    }
+
+    // =========================================================================
+    // RESET MEMBER PASSWORD
+    // =========================================================================
+    if (action === "reset_password") {
+      const targetUserId = typeof payload?.userId === "string" ? payload.userId.trim() : "";
+      const newPassword = typeof payload?.newPassword === "string" ? payload.newPassword : "";
+
+      if (!targetUserId) {
+        return jsonResponse({ error: "Missing userId." }, 400);
+      }
+      if (newPassword.length < 8 || newPassword.length > 128) {
+        return jsonResponse({ error: "New password must be 8–128 characters long." }, 400);
+      }
+
+      const { error: pwErr } = await supabaseAdmin.auth.admin.updateUserById(targetUserId, {
+        password: newPassword,
+      });
+
+      if (pwErr) {
+        return jsonResponse({ error: pwErr.message }, 500);
+      }
+
+      return jsonResponse({ success: true }, 200);
+    }
+
+    // =========================================================================
+    // DELETE MEMBER ACCOUNT (Cleans up bulletin photos + cascades DB rows)
+    // =========================================================================
+    if (action === "delete") {
+      const targetUserId = typeof payload?.userId === "string" ? payload.userId.trim() : "";
+      if (!targetUserId) {
+        return jsonResponse({ error: "Missing userId." }, 400);
+      }
+      if (targetUserId === caller.id) {
+        return jsonResponse({ error: "You cannot delete your own administrator account." }, 400);
+      }
+
+      // Clean up any bulletin board photos uploaded by this member
+      const { data: userPosts } = await supabaseAdmin
+        .from("bulletin_posts")
+        .select("photo_paths")
+        .eq("author_id", targetUserId);
+
+      const allPhotos = (userPosts ?? []).flatMap((p) => p.photo_paths ?? []).filter(Boolean);
+      if (allPhotos.length > 0) {
+        await supabaseAdmin.storage.from("bulletin-photos").remove(allPhotos);
+      }
+
+      const { error: deleteErr } = await supabaseAdmin.auth.admin.deleteUser(targetUserId);
+      if (deleteErr) {
+        return jsonResponse({ error: deleteErr.message }, 500);
+      }
+
+      return jsonResponse({ success: true }, 200);
+    }
+
+    return jsonResponse({ error: "Unsupported action." }, 400);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unexpected server error.";
+    return jsonResponse({ error: message }, 500);
+  }
+});

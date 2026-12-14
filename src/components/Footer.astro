@@ -12,7 +12,9 @@ const year = new Date().getFullYear();
       <!-- Brand & Heritage -->
       <div class="lg:col-span-1 space-y-4">
         <div class="flex items-center gap-3">
-          <ClubCrest size={48} decorative={true} class="shrink-0" />
+          <span data-mcc-logo-slot="footer" class="inline-flex shrink-0">
+            <ClubCrest size={50} decorative={true} class="shrink-0" />
+          </span>
           <div>
             <p class="font-serif text-lg font-bold text-white leading-tight">
               {CLUB_INFO.shortName}

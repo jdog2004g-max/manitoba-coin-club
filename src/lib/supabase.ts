@@ -148,16 +148,69 @@ export interface Inquiry {
 }
 
 export type AppRole = 'member' | 'admin';
+export type MemberAccountStatus = 'pending' | 'active' | 'suspended';
+
+export interface MemberProfile {
+  user_id: string;
+  username: string;
+  display_name: string;
+  contact_email: string | null;
+  status: MemberAccountStatus;
+  approved_at: string | null;
+  admin_notes: string | null;
+  created_at: string;
+}
+
+export interface ManagedMember extends MemberProfile {
+  role: AppRole;
+  last_sign_in_at: string | null;
+  posts_last_7_days: number;
+  posts_total: number;
+}
+
+export type BulletinCategory = 'looking_for' | 'for_sale' | 'story';
+export type BulletinStatus = 'pending' | 'approved' | 'rejected' | 'expired';
+
+export interface BulletinPost {
+  id: number;
+  author_id: string;
+  author_username: string;
+  author_display_name: string;
+  category: BulletinCategory;
+  title: string;
+  body: string;
+  price_label: string | null;
+  contact_info: string;
+  photo_paths: string[];
+  status: BulletinStatus;
+  duration_days: number;
+  approved_at: string | null;
+  expires_at: string | null;
+  moderated_by: string | null;
+  moderation_notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BulletinQuota {
+  is_admin: boolean;
+  limit_per_week: number;
+  used_last_7_days: number;
+  remaining: number;
+  next_slot_at: string | null;
+}
+
+export const BULLETIN_CATEGORY_LABELS: Record<BulletinCategory, string> = {
+  looking_for: 'Looking For',
+  for_sale: 'For Sale / Trade',
+  story: 'Collector Story',
+};
 
 const supabaseUrl = (import.meta.env.PUBLIC_SUPABASE_URL || '').trim();
 const supabaseKey = (
   import.meta.env.PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
   import.meta.env.PUBLIC_SUPABASE_ANON_KEY ||
   ''
-).trim();
-
-export const MEMBER_LOGIN_EMAIL = (
-  import.meta.env.PUBLIC_MEMBER_EMAIL || 'members@manitobacoinclub.org'
 ).trim();
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseKey);
@@ -178,10 +231,39 @@ export function getSupabaseClient(): SupabaseClient | null {
   return clientInstance;
 }
 
+export async function invokeEdgeFunction<T = Record<string, unknown>>(
+  client: SupabaseClient,
+  fnName: string,
+  body: Record<string, unknown>
+): Promise<{ data: T | null; error: string | null }> {
+  const { data, error } = await client.functions.invoke(fnName, { body });
+  if (!error) {
+    if (data && typeof data === 'object' && 'error' in data && data.error) {
+      return { data: null, error: String((data as { error: unknown }).error) };
+    }
+    return { data: (data as T) ?? null, error: null };
+  }
+
+  let message = error.message || 'Request failed. Please try again.';
+  const ctx = (error as { context?: Response }).context;
+  if (ctx && typeof ctx.json === 'function') {
+    try {
+      const parsed = (await ctx.clone().json()) as { error?: string; message?: string };
+      if (parsed?.error) message = parsed.error;
+      else if (parsed?.message) message = parsed.message;
+    } catch {
+      // Fallback to default error message
+    }
+  }
+  return { data: null, error: message };
+}
+
 export async function getCurrentUserRole(client: SupabaseClient): Promise<{
   userId: string | null;
   email: string | null;
   role: AppRole | null;
+  profile: MemberProfile | null;
+  isActiveMember: boolean;
 }> {
   const {
     data: { user },
@@ -189,22 +271,24 @@ export async function getCurrentUserRole(client: SupabaseClient): Promise<{
   } = await client.auth.getUser();
 
   if (userError || !user) {
-    return { userId: null, email: null, role: null };
+    return { userId: null, email: null, role: null, profile: null, isActiveMember: false };
   }
 
-  const { data: roleRow, error: roleError } = await client
-    .from('user_roles')
-    .select('role')
-    .eq('user_id', user.id)
-    .maybeSingle();
+  const [roleRes, profileRes] = await Promise.all([
+    client.from('user_roles').select('role').eq('user_id', user.id).maybeSingle(),
+    client.from('member_profiles').select('*').eq('user_id', user.id).maybeSingle(),
+  ]);
 
-  if (roleError || !roleRow) {
-    return { userId: user.id, email: user.email ?? null, role: null };
-  }
+  const role = (!roleRes.error && roleRes.data?.role ? (roleRes.data.role as AppRole) : null);
+  const profile = (!profileRes.error && profileRes.data ? (profileRes.data as MemberProfile) : null);
+  const isActiveMember =
+    role === 'admin' || (role === 'member' && profile?.status === 'active');
 
   return {
     userId: user.id,
-    email: user.email ?? null,
-    role: roleRow.role as AppRole,
+    email: profile?.contact_email ?? user.email ?? null,
+    role,
+    profile,
+    isActiveMember,
   };
 }

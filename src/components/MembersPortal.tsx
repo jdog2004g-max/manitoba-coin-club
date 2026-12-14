@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
 import {
   BookOpen,
+  Clock,
   Download,
   ExternalLink,
   Eye,
@@ -9,26 +10,33 @@ import {
   Lock,
   LogOut,
   Megaphone,
+  MessageSquare,
+  RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
+  UserPlus,
   X,
 } from 'lucide-react';
+import MemberBulletinBoard from '@/components/MemberBulletinBoard';
 import { CLUB_INFO } from '@/data/clubData';
 import { formatBytes, formatMonthYear, formatShortDate, MONTH_NAMES } from '@/lib/dates';
 import { withBase } from '@/lib/paths';
 import {
   getCurrentUserRole,
   getSupabaseClient,
+  invokeEdgeFunction,
   isSupabaseConfigured,
-  MEMBER_LOGIN_EMAIL,
   type Announcement,
   type AppRole,
   type MemberDocument,
+  type MemberProfile,
   type Newsletter,
 } from '@/lib/supabase';
 
-type PortalTab = 'newsletters' | 'notices' | 'documents';
+type PortalTab = 'newsletters' | 'bulletin' | 'notices' | 'documents';
+type AuthMode = 'login' | 'signup';
 type DocFilter = 'all' | MemberDocument['category'];
 
 const DOC_CATEGORY_LABELS: Record<MemberDocument['category'], string> = {
@@ -41,17 +49,31 @@ const DOC_CATEGORY_LABELS: Record<MemberDocument['category'], string> = {
 
 export default function MembersPortal() {
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [userId, setUserId] = useState<string | null>(null);
   const [role, setRole] = useState<AppRole | null>(null);
+  const [profile, setProfile] = useState<MemberProfile | null>(null);
+  const [isActiveMember, setIsActiveMember] = useState(false);
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
-  // Login form state
-  const [useEmailLogin, setUseEmailLogin] = useState(false);
-  const [emailInput, setEmailInput] = useState('');
+  // Login / Sign Up form state
+  const [authMode, setAuthMode] = useState<AuthMode>('login');
+  const [identifierInput, setIdentifierInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  // Sign-Up specific fields
+  const [signupUsername, setSignupUsername] = useState('');
+  const [signupDisplayName, setSignupDisplayName] = useState('');
+  const [signupEmail, setSignupEmail] = useState('');
+  const [signupPassword, setSignupPassword] = useState('');
+  const [signupConfirmPassword, setSignupConfirmPassword] = useState('');
+  const [signupHoneypot, setSignupHoneypot] = useState('');
+  const signupMountedAt = useRef<number>(Date.now());
+
   const [loginError, setLoginError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [refreshingStatus, setRefreshingStatus] = useState(false);
 
   // Portal data state
   const [activeTab, setActiveTab] = useState<PortalTab>('newsletters');
@@ -80,13 +102,29 @@ export default function MembersPortal() {
   const [openingFileId, setOpeningFileId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string>('');
 
+  const identifierFieldId = useId();
   const passwordFieldId = useId();
-  const emailFieldId = useId();
+  const signupUsernameId = useId();
+  const signupNameId = useId();
+  const signupEmailId = useId();
+  const signupPasswordId = useId();
+  const signupConfirmId = useId();
   const searchFieldId = useId();
   const yearFieldId = useId();
   const monthFieldId = useId();
   const docSearchFieldId = useId();
   const previewTitleId = useId();
+
+  async function syncSessionState() {
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    const info = await getCurrentUserRole(supabase);
+    setUserId(info.userId);
+    setRole(info.role);
+    setProfile(info.profile);
+    setIsActiveMember(info.isActiveMember);
+    setSignedInEmail(info.email);
+  }
 
   useEffect(() => {
     const supabase = getSupabaseClient();
@@ -100,13 +138,11 @@ export default function MembersPortal() {
     async function checkSession() {
       const info = await getCurrentUserRole(supabase!);
       if (cancelled) return;
+      setUserId(info.userId);
       setRole(info.role);
+      setProfile(info.profile);
+      setIsActiveMember(info.isActiveMember);
       setSignedInEmail(info.email);
-      if (info.userId && !info.role) {
-        setAuthNotice(
-          'Your account is signed in, but has not been assigned a club member role yet. Please contact the Webmaster or President.'
-        );
-      }
       setCheckingAuth(false);
     }
 
@@ -116,7 +152,10 @@ export default function MembersPortal() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!session) {
+        setUserId(null);
         setRole(null);
+        setProfile(null);
+        setIsActiveMember(false);
         setSignedInEmail(null);
         setNewsletters([]);
         setNotices([]);
@@ -133,7 +172,7 @@ export default function MembersPortal() {
   }, []);
 
   useEffect(() => {
-    if (!role) return;
+    if (!isActiveMember) return;
     const supabase = getSupabaseClient();
     if (!supabase) return;
 
@@ -180,7 +219,7 @@ export default function MembersPortal() {
     return () => {
       cancelled = true;
     };
-  }, [role]);
+  }, [isActiveMember]);
 
   useEffect(() => {
     const dialog = previewDialogRef.current;
@@ -216,48 +255,125 @@ export default function MembersPortal() {
       return;
     }
 
-    const emailToUse = useEmailLogin ? emailInput.trim() : MEMBER_LOGIN_EMAIL;
-    if (!emailToUse || !passwordInput) {
-      setLoginError('Please enter the required credentials.');
+    const identifier = identifierInput.trim();
+    if (!identifier || !passwordInput) {
+      setLoginError('Please enter both your username (or email) and password.');
       return;
     }
 
     setSubmitting(true);
-    const { error } = await supabase.auth.signInWithPassword({
-      email: emailToUse,
+    const { data, error } = await invokeEdgeFunction<{
+      session?: { access_token: string; refresh_token: string };
+    }>(supabase, 'member-auth', {
+      action: 'login',
+      identifier,
       password: passwordInput,
     });
 
-    if (error) {
-      setLoginError(
-        useEmailLogin
-          ? 'Invalid email or password. Please try again.'
-          : 'Incorrect member password. Please check with the club Treasurer or President for the current password.'
-      );
+    if (error || !data?.session) {
+      setLoginError(error || 'Invalid username or password. Please try again.');
       setSubmitting(false);
       return;
     }
 
-    const info = await getCurrentUserRole(supabase);
-    setRole(info.role);
-    setSignedInEmail(info.email);
+    const { error: sessionErr } = await supabase.auth.setSession(data.session);
+    if (sessionErr) {
+      setLoginError(`Could not establish session: ${sessionErr.message}`);
+      setSubmitting(false);
+      return;
+    }
+
+    await syncSessionState();
     setPasswordInput('');
     setSubmitting(false);
+  }
 
-    if (!info.role) {
-      setAuthNotice(
-        'Signed in, but this account does not yet have a member or admin role assigned in Supabase user_roles.'
-      );
+  async function handleSignup(e: SyntheticEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setLoginError(null);
+    setAuthNotice(null);
+
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setLoginError('Backend connection is not configured yet.');
+      return;
     }
+
+    const normalizedUsername = signupUsername.trim().replace(/^@+/, '').toLowerCase();
+    if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(normalizedUsername)) {
+      setLoginError(
+        'Username must be 3–30 characters, start with a letter or number, and use only lowercase letters, numbers, dots, underscores, or hyphens.'
+      );
+      return;
+    }
+
+    if (signupDisplayName.trim().length < 2) {
+      setLoginError('Please enter your full name or display name.');
+      return;
+    }
+
+    if (signupPassword.length < 8) {
+      setLoginError('Password must be at least 8 characters long.');
+      return;
+    }
+
+    if (signupPassword !== signupConfirmPassword) {
+      setLoginError('Passwords do not match. Please re-enter both password fields.');
+      return;
+    }
+
+    setSubmitting(true);
+    const { data, error } = await invokeEdgeFunction<{
+      session?: { access_token: string; refresh_token: string } | null;
+      username?: string;
+    }>(supabase, 'member-auth', {
+      action: 'signup',
+      username: normalizedUsername,
+      displayName: signupDisplayName.trim(),
+      email: signupEmail.trim(),
+      password: signupPassword,
+      website: signupHoneypot,
+      elapsedMs: Date.now() - signupMountedAt.current,
+    });
+
+    if (error) {
+      setLoginError(error);
+      setSubmitting(false);
+      return;
+    }
+
+    if (data?.session) {
+      await supabase.auth.setSession(data.session);
+      await syncSessionState();
+    } else {
+      setAuthNotice(
+        `Account "@${normalizedUsername}" created! Once an Executive Admin approves your account, sign in below.`
+      );
+      setAuthMode('login');
+      setIdentifierInput(normalizedUsername);
+    }
+
+    setSignupPassword('');
+    setSignupConfirmPassword('');
+    setSubmitting(false);
   }
 
   async function handleSignOut() {
     const supabase = getSupabaseClient();
     if (!supabase) return;
     await supabase.auth.signOut();
+    setUserId(null);
     setRole(null);
+    setProfile(null);
+    setIsActiveMember(false);
     setSignedInEmail(null);
     setStatusMessage('You have been signed out of the Members Area.');
+  }
+
+  async function handleRefreshApprovalStatus() {
+    setRefreshingStatus(true);
+    await syncSessionState();
+    setRefreshingStatus(false);
   }
 
   async function openPrivateFile(
@@ -344,7 +460,7 @@ export default function MembersPortal() {
   }, [documents, docFilter, docSearchQuery]);
 
   function handleTabKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    const tabs: PortalTab[] = ['newsletters', 'notices', 'documents'];
+    const tabs: PortalTab[] = ['newsletters', 'bulletin', 'notices', 'documents'];
     const idx = tabs.indexOf(activeTab);
     if (e.key === 'ArrowRight') {
       e.preventDefault();
@@ -385,30 +501,162 @@ export default function MembersPortal() {
     );
   }
 
-  // Unauthenticated Gate
-  if (!role) {
+  // Signed in, awaiting Executive approval or suspended
+  if (userId && !isActiveMember) {
+    const isPending = profile?.status === 'pending';
+    return (
+      <section
+        aria-labelledby="member-status-heading"
+        className={`archival-card p-6 sm:p-8 max-w-2xl mx-auto border-t-4 space-y-5 ${
+          isPending ? 'border-t-gold-400' : 'border-t-crimson-700'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 text-bronze-800">
+          {isPending ? (
+            <Clock className="w-5 h-5" aria-hidden="true" />
+          ) : (
+            <ShieldAlert className="w-5 h-5 text-crimson-700" aria-hidden="true" />
+          )}
+          <span className="text-xs font-bold uppercase tracking-[0.14em]">
+            {isPending ? 'Awaiting Executive Approval' : 'Account Inactive'}
+          </span>
+        </div>
+
+        <div>
+          <h2 id="member-status-heading" className="font-serif text-2xl sm:text-3xl font-bold text-navy-900">
+            {isPending
+              ? 'Your Member Account Is Pending Approval'
+              : 'Your Member Account Is Currently Inactive'}
+          </h2>
+          <p className="mt-2 text-sm sm:text-base text-ink-700 leading-relaxed">
+            {isPending ? (
+              <>
+                Thank you for registering, <strong>{profile?.display_name}</strong> (
+                <code>@{profile?.username}</code>)! An Executive Board administrator will verify
+                your club membership and activate your account shortly. Once approved, you’ll have
+                full access to <em>{CLUB_INFO.newsletterName}</em> PDFs, meeting minutes, and the
+                Community Bulletin Board.
+              </>
+            ) : (
+              <>
+                Your account ({profile?.username ? `@${profile.username}` : signedInEmail}) is not
+                currently active for the Members Area. Please reach out to the club Treasurer or
+                President if you believe this is an error or need to renew your annual membership.
+              </>
+            )}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          {isPending && (
+            <button
+              type="button"
+              onClick={handleRefreshApprovalStatus}
+              disabled={refreshingStatus}
+              className="inline-flex items-center gap-2 min-h-[44px] px-5 py-2 rounded-md bg-navy-900 text-white text-sm font-bold hover:bg-navy-800 disabled:opacity-60 cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshingStatus ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {refreshingStatus ? 'Checking…' : 'Check Approval Status'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-md border border-parchment-300 bg-white text-sm font-semibold text-navy-900 hover:bg-parchment-100 cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" aria-hidden="true" />
+            Sign Out
+          </button>
+          <a
+            href={withBase('/about#contact')}
+            className="text-sm font-semibold text-bronze-800 underline underline-offset-4 hover:text-navy-900"
+          >
+            Contact the Executive Board
+          </a>
+        </div>
+      </section>
+    );
+  }
+
+  // Unauthenticated Gate (Individual Username Sign In + Member Sign Up)
+  if (!isActiveMember) {
     return (
       <div className="grid gap-8 lg:grid-cols-12 items-start">
         <section
           aria-labelledby="member-login-heading"
           className="lg:col-span-7 archival-card p-6 sm:p-8 border-t-4 border-t-navy-900"
         >
-          <div className="flex items-center gap-2.5 text-bronze-800 mb-2">
-            <Lock className="w-5 h-5" aria-hidden="true" />
-            <span className="text-xs font-bold uppercase tracking-[0.14em]">
-              Protected Club Portal
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2 text-bronze-800">
+              {authMode === 'login' ? (
+                <Lock className="w-5 h-5" aria-hidden="true" />
+              ) : (
+                <UserPlus className="w-5 h-5" aria-hidden="true" />
+              )}
+              <span className="text-xs font-bold uppercase tracking-[0.14em]">
+                Protected Club Portal
+              </span>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Member authentication mode"
+              className="inline-flex rounded-md border border-parchment-300 bg-parchment-50 p-1"
+            >
+              <button
+                type="button"
+                aria-pressed={authMode === 'login'}
+                onClick={() => {
+                  setAuthMode('login');
+                  setLoginError(null);
+                }}
+                className={`min-h-[36px] px-3.5 py-1 rounded text-xs font-bold cursor-pointer ${
+                  authMode === 'login'
+                    ? 'bg-navy-900 text-white'
+                    : 'text-navy-900 hover:bg-parchment-200/60'
+                }`}
+              >
+                Member Sign In
+              </button>
+              <button
+                type="button"
+                aria-pressed={authMode === 'signup'}
+                onClick={() => {
+                  setAuthMode('signup');
+                  setLoginError(null);
+                  signupMountedAt.current = Date.now();
+                }}
+                className={`min-h-[36px] px-3.5 py-1 rounded text-xs font-bold cursor-pointer ${
+                  authMode === 'signup'
+                    ? 'bg-navy-900 text-white'
+                    : 'text-navy-900 hover:bg-parchment-200/60'
+                }`}
+              >
+                Create Account
+              </button>
+            </div>
           </div>
+
           <h2 id="member-login-heading" className="font-serif text-2xl sm:text-3xl font-bold text-navy-900">
-            Member Sign In
+            {authMode === 'login' ? 'Member Sign In' : 'Create Your Member Account'}
           </h2>
           <p className="mt-2 text-ink-700 text-sm sm:text-base">
-            Enter the current Manitoba Coin Club member password to view the{' '}
-            <em>{CLUB_INFO.newsletterName}</em> PDF archive, meeting minutes, and club lists.
+            {authMode === 'login' ? (
+              <>
+                Sign in with your Manitoba Coin Club username (or email) and password to access{' '}
+                <em>{CLUB_INFO.newsletterName}</em> PDFs, meeting minutes, and the Community
+                Bulletin Board.
+              </>
+            ) : (
+              <>
+                Choose your own username and password below. New accounts require quick Executive
+                Board approval to confirm active MCC membership before unlocking member resources.
+              </>
+            )}
           </p>
 
           {authNotice && (
-            <div role="alert" className="mt-4 p-4 rounded-md bg-gold-100 border border-bronze-600/40 text-sm text-navy-900">
+            <div role="status" className="mt-4 p-4 rounded-md bg-gold-100 border border-bronze-600/40 text-sm text-navy-900">
               {authNotice}
             </div>
           )}
@@ -419,91 +667,241 @@ export default function MembersPortal() {
             </div>
           )}
 
-          <form onSubmit={handleLogin} className="mt-6 space-y-5" aria-labelledby="member-login-heading">
-            {useEmailLogin && (
+          {authMode === 'login' ? (
+            <form onSubmit={handleLogin} className="mt-6 space-y-5" aria-labelledby="member-login-heading">
               <div className="space-y-1.5">
-                <label htmlFor={emailFieldId} className="block text-sm font-bold text-navy-900">
-                  Account Email <span aria-hidden="true">*</span>
+                <label htmlFor={identifierFieldId} className="block text-sm font-bold text-navy-900">
+                  Username or Email <span aria-hidden="true">*</span>
                 </label>
                 <input
-                  id={emailFieldId}
-                  name="email"
-                  type="email"
-                  inputMode="email"
+                  id={identifierFieldId}
+                  name="username"
+                  type="text"
                   autoComplete="username"
                   autoCorrect="off"
                   autoCapitalize="none"
                   spellCheck={false}
                   required
-                  value={emailInput}
-                  onChange={(e) => setEmailInput(e.target.value)}
+                  value={identifierInput}
+                  onChange={(e) => {
+                    setIdentifierInput(e.target.value);
+                    if (loginError) setLoginError(null);
+                  }}
+                  placeholder="e.g., coincollector204 or member@example.com"
                   className="w-full"
                 />
               </div>
-            )}
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor={passwordFieldId} className="block text-sm font-bold text-navy-900">
-                  {useEmailLogin ? 'Password' : 'Member Password'} <span aria-hidden="true">*</span>
-                </label>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor={passwordFieldId} className="block text-sm font-bold text-navy-900">
+                    Password <span aria-hidden="true">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-navy-800 hover:text-bronze-800 px-2 py-1 rounded cursor-pointer"
+                  >
+                    {showPassword ? (
+                      <>
+                        <EyeOff className="w-4 h-4" aria-hidden="true" /> Hide
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-4 h-4" aria-hidden="true" /> Show
+                      </>
+                    )}
+                  </button>
+                </div>
+                <input
+                  id={passwordFieldId}
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  required
+                  value={passwordInput}
+                  onChange={(e) => {
+                    setPasswordInput(e.target.value);
+                    if (loginError) setLoginError(null);
+                  }}
+                  className="w-full"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="min-h-[48px] px-6 py-2.5 rounded-md bg-navy-900 text-white font-bold text-base hover:bg-navy-800 disabled:opacity-60 cursor-pointer"
+                >
+                  {submitting ? 'Signing in…' : 'Enter Members Area'}
+                </button>
+
                 <button
                   type="button"
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-navy-800 hover:text-bronze-800 px-2 py-1 rounded cursor-pointer"
+                  onClick={() => {
+                    setAuthMode('signup');
+                    setLoginError(null);
+                    signupMountedAt.current = Date.now();
+                  }}
+                  className="text-sm font-semibold text-bronze-800 hover:text-navy-900 underline underline-offset-4 cursor-pointer"
                 >
-                  {showPassword ? (
-                    <>
-                      <EyeOff className="w-4 h-4" aria-hidden="true" /> Hide
-                    </>
-                  ) : (
-                    <>
-                      <Eye className="w-4 h-4" aria-hidden="true" /> Show
-                    </>
-                  )}
+                  New member? Create an account
                 </button>
               </div>
-              <p id={`${passwordFieldId}-hint`} className="text-xs text-ink-600">
-                Shared annually with active MCC members via email and at monthly meetings.
-              </p>
-              <input
-                id={passwordFieldId}
-                name="password"
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
-                aria-describedby={`${passwordFieldId}-hint`}
-                required
-                value={passwordInput}
-                onChange={(e) => {
-                  setPasswordInput(e.target.value);
-                  if (loginError) setLoginError(null);
-                }}
-                className="w-full"
-              />
-            </div>
+            </form>
+          ) : (
+            <form onSubmit={handleSignup} className="mt-6 space-y-4" aria-labelledby="member-login-heading">
+              {/* Honeypot anti-spam trap */}
+              <div className="visually-hidden" aria-hidden="true">
+                <label htmlFor="member-signup-website">Leave blank</label>
+                <input
+                  id="member-signup-website"
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={signupHoneypot}
+                  onChange={(e) => setSignupHoneypot(e.target.value)}
+                />
+              </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-              <button
-                type="submit"
-                disabled={submitting}
-                className="min-h-[48px] px-6 py-2.5 rounded-md bg-navy-900 text-white font-bold text-base hover:bg-navy-800 disabled:opacity-60 cursor-pointer"
-              >
-                {submitting ? 'Signing in…' : 'Enter Members Area'}
-              </button>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label htmlFor={signupUsernameId} className="block text-sm font-bold text-navy-900">
+                    Choose a Username <span aria-hidden="true">*</span>
+                  </label>
+                  <input
+                    id={signupUsernameId}
+                    name="new-username"
+                    type="text"
+                    autoComplete="username"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    required
+                    minLength={3}
+                    maxLength={30}
+                    value={signupUsername}
+                    onChange={(e) => setSignupUsername(e.target.value.toLowerCase())}
+                    placeholder="e.g., wpg.collector"
+                    aria-describedby={`${signupUsernameId}-hint`}
+                    className="w-full"
+                  />
+                  <p id={`${signupUsernameId}-hint`} className="text-xs text-ink-600">
+                    3–30 chars: letters, numbers, dots, hyphens, or underscores.
+                  </p>
+                </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setUseEmailLogin((v) => !v);
-                  setLoginError(null);
-                }}
-                className="text-sm font-semibold text-bronze-800 hover:text-navy-900 underline underline-offset-4 cursor-pointer"
-              >
-                {useEmailLogin ? 'Use shared member password instead' : 'Sign in with Executive email'}
-              </button>
-            </div>
-          </form>
+                <div className="space-y-1">
+                  <label htmlFor={signupNameId} className="block text-sm font-bold text-navy-900">
+                    Full Name <span aria-hidden="true">*</span>
+                  </label>
+                  <input
+                    id={signupNameId}
+                    name="name"
+                    type="text"
+                    autoComplete="name"
+                    required
+                    minLength={2}
+                    maxLength={80}
+                    value={signupDisplayName}
+                    onChange={(e) => setSignupDisplayName(e.target.value)}
+                    placeholder="Used to verify club membership"
+                    className="w-full"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor={signupEmailId} className="block text-sm font-bold text-navy-900">
+                  Email Address (optional — helps Executive verify &amp; contact you)
+                </label>
+                <input
+                  id={signupEmailId}
+                  name="email"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  value={signupEmail}
+                  onChange={(e) => setSignupEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full"
+                />
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor={signupPasswordId} className="block text-sm font-bold text-navy-900">
+                      Password <span aria-hidden="true">*</span>
+                    </label>
+                    <button
+                      type="button"
+                      aria-pressed={showPassword}
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-navy-800 hover:text-bronze-800 cursor-pointer"
+                    >
+                      {showPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                  <input
+                    id={signupPasswordId}
+                    name="new-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    maxLength={128}
+                    value={signupPassword}
+                    onChange={(e) => setSignupPassword(e.target.value)}
+                    placeholder="At least 8 characters"
+                    className="w-full"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor={signupConfirmId} className="block text-sm font-bold text-navy-900">
+                    Confirm Password <span aria-hidden="true">*</span>
+                  </label>
+                  <input
+                    id={signupConfirmId}
+                    name="confirm-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    maxLength={128}
+                    value={signupConfirmPassword}
+                    onChange={(e) => setSignupConfirmPassword(e.target.value)}
+                    placeholder="Re-enter password"
+                    className="w-full"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="min-h-[48px] px-6 py-2.5 rounded-md bg-navy-900 text-white font-bold text-base hover:bg-navy-800 disabled:opacity-60 cursor-pointer"
+                >
+                  {submitting ? 'Creating Account…' : 'Create Member Account'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('login');
+                    setLoginError(null);
+                  }}
+                  className="text-sm font-semibold text-bronze-800 hover:text-navy-900 underline underline-offset-4 cursor-pointer"
+                >
+                  Already have an account? Sign in
+                </button>
+              </div>
+            </form>
+          )}
         </section>
 
         <aside className="lg:col-span-5 archival-card p-6 sm:p-8 bg-parchment-100/70 space-y-4">
@@ -517,31 +915,32 @@ export default function MembersPortal() {
               and downloads.
             </li>
             <li>
-              <strong>Member-Only Notices:</strong> Meeting reminders, club updates, and volunteer
-              opportunities.
+              <strong>Community Bulletin Board:</strong> Post coins you’re looking for, coins for
+              sale/trade, or collector stories (up to 3 posts/week, Executive-moderated, live 14
+              days).
             </li>
             <li>
-              <strong>Minutes, Library &amp; Auction Lists:</strong> Searchable club governance
-              records, reference library inventories, and upcoming auction sheets.
+              <strong>Member-Only Notices &amp; Documents:</strong> Club updates, meeting minutes,
+              reference library lists, and auction sheets.
             </li>
           </ul>
           <hr className="reeded-rule" />
           <p className="text-sm text-ink-700">
-            <strong>Need the password?</strong> Active members can email{' '}
-            <a
-              href={`mailto:${CLUB_INFO.emails.treasurer}?subject=MCC%20Members%20Area%20Password`}
-              className="text-bronze-800 font-semibold underline underline-offset-4"
-            >
-              {CLUB_INFO.emails.treasurer}
-            </a>{' '}
-            or use our{' '}
+            <strong>Forgot your password?</strong> Reach out via our{' '}
             <a
               href={withBase('/about#contact')}
               className="text-bronze-800 font-semibold underline underline-offset-4"
             >
               contact form
-            </a>
-            . Not a member yet?{' '}
+            </a>{' '}
+            or email{' '}
+            <a
+              href={`mailto:${CLUB_INFO.emails.webmaster}?subject=MCC%20Member%20Password%20Reset`}
+              className="text-bronze-800 font-semibold underline underline-offset-4"
+            >
+              {CLUB_INFO.emails.webmaster}
+            </a>{' '}
+            and an administrator can reset it from the dashboard. Not a member yet?{' '}
             <a
               href={withBase('/membership')}
               className="text-bronze-800 font-semibold underline underline-offset-4"
@@ -555,7 +954,7 @@ export default function MembersPortal() {
     );
   }
 
-  // Authenticated Members Portal
+  // Authenticated & Active Members Portal
   return (
     <div className="space-y-8">
       {/* Status bar */}
@@ -564,9 +963,13 @@ export default function MembersPortal() {
           <ShieldCheck className="w-5 h-5 text-mint-700 shrink-0" aria-hidden="true" />
           <div className="text-sm">
             <p className="font-bold text-navy-900">
-              Signed in as {role === 'admin' ? 'Executive Administrator' : 'MCC Club Member'}
+              Signed in as {profile?.display_name ?? (role === 'admin' ? 'Executive Administrator' : 'MCC Club Member')}
+              {profile?.username ? ` (@${profile.username})` : ''}
             </p>
-            {signedInEmail && <p className="text-xs text-ink-600">{signedInEmail}</p>}
+            <p className="text-xs text-ink-600">
+              {role === 'admin' ? 'Executive Administrator' : 'Approved MCC Member'}
+              {signedInEmail ? ` · ${signedInEmail}` : ''}
+            </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -624,6 +1027,24 @@ export default function MembersPortal() {
         >
           <BookOpen className="w-4 h-4" aria-hidden="true" />
           Bison Tales Archive ({newsletters.length})
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          id="tab-bulletin"
+          aria-selected={activeTab === 'bulletin'}
+          aria-controls="panel-bulletin"
+          tabIndex={activeTab === 'bulletin' ? 0 : -1}
+          onClick={() => setActiveTab('bulletin')}
+          className={`inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-md text-sm font-bold cursor-pointer border transition-colors ${
+            activeTab === 'bulletin'
+              ? 'bg-navy-900 text-white border-navy-900'
+              : 'bg-white text-navy-900 border-parchment-300 hover:bg-parchment-100'
+          }`}
+        >
+          <MessageSquare className="w-4 h-4" aria-hidden="true" />
+          Community Bulletin Board
         </button>
 
         <button
@@ -943,6 +1364,22 @@ export default function MembersPortal() {
                   </li>
                 ))}
               </ul>
+            )}
+          </section>
+
+          {/* TAB 1b: COMMUNITY BULLETIN BOARD */}
+          <section
+            id="panel-bulletin"
+            role="tabpanel"
+            aria-labelledby="tab-bulletin"
+            hidden={activeTab !== 'bulletin'}
+          >
+            {userId && (
+              <MemberBulletinBoard
+                userId={userId}
+                isAdmin={role === 'admin'}
+                profile={profile}
+              />
             )}
           </section>
 

@@ -1,4 +1,6 @@
 ---
+import { withBase } from '@/lib/paths';
+
 interface Props {
   size?: number;
   decorative?: boolean;
@@ -6,70 +8,18 @@ interface Props {
 }
 
 const { size = 44, decorative = true, class: className = '' } = Astro.props;
+const src = size <= 96 ? withBase('/images/mcc-logo-192.png') : withBase('/images/mcc-logo.png');
 ---
 
-<svg
+<img
+  src={src}
   width={size}
   height={size}
-  viewBox="0 0 80 80"
-  fill="none"
-  xmlns="http://www.w3.org/2000/svg"
-  class={className}
+  alt={decorative ? '' : 'Official Manitoba Coin Club Incorporated Bison Medallion Logo'}
   aria-hidden={decorative ? 'true' : undefined}
-  role={decorative ? undefined : 'img'}
->
-  {!decorative && <title>Manitoba Coin Club Heritage Seal, Established 1954</title>}
-  <!-- Outer coin rim -->
-  <circle cx="40" cy="40" r="38" fill="#102136" stroke="#cfa84f" stroke-width="2.5" />
-  <!-- Milled denticle ring -->
-  <circle
-    cx="40"
-    cy="40"
-    r="33.5"
-    stroke="#dfc075"
-    stroke-width="1.5"
-    stroke-dasharray="1.8 2.4"
-    opacity="0.88"
-  />
-  <!-- Inner struck field ring -->
-  <circle cx="40" cy="40" r="28.5" stroke="#cfa84f" stroke-width="0.9" opacity="0.55" />
-
-  <!-- Stylized Prairie Bison Emblem -->
-  <path
-    d="M23 44.5c0-5.4 3.4-11.2 9.2-13.2 2.4-.8 5.2-.9 7.8-.2 2.1.6 3.9 1.6 6.2 1.8 2.8.2 5.4.8 7.5 2.6 1.8 1.5 2.7 3.7 2.9 6.2.1 1.2.4 2.5.4 3.6h-3.1v-3.5c-1.5.5-3.4.4-5.1-.2v3.7h-3.2v-3.8c-2.6.4-5.4.3-8-.2v4h-3.2v-4.2c-1.8-.1-3.3-.6-4.7-1.4v5.6h-3.2v-3.3c-1.9.3-3.5-.9-3.5-2.7z"
-    fill="#f6ecd2"
-  />
-  <!-- Bison horn & head accent -->
-  <path
-    d="M26.5 34.2c-1.2-1.4-1.4-3.1-.3-4.3 1 .8 1.3 2 1.9 3.1"
-    stroke="#dfc075"
-    stroke-width="1.6"
-    stroke-linecap="round"
-  />
-
-  <!-- Heritage inscription -->
-  <text
-    x="40"
-    y="23.5"
-    text-anchor="middle"
-    fill="#dfc075"
-    font-family="Georgia, serif"
-    font-size="7.5"
-    font-weight="700"
-    letter-spacing="1.6"
-  >
-    MCC
-  </text>
-  <text
-    x="40"
-    y="59.5"
-    text-anchor="middle"
-    fill="#dfc075"
-    font-family="Georgia, serif"
-    font-size="7.5"
-    font-weight="600"
-    letter-spacing="1.5"
-  >
-    EST. 1954
-  </text>
-</svg>
+  decoding="async"
+  class:list={[
+    'rounded-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] select-none',
+    className,
+  ]}
+/>

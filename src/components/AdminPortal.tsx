@@ -8,10 +8,10 @@ import {
   FileText,
   Image as ImageIcon,
   Inbox,
-  KeyRound,
   Link2,
   LogOut,
   Megaphone,
+  MessageSquare,
   Pencil,
   Plus,
   Search,
@@ -19,10 +19,13 @@ import {
   SlidersHorizontal,
   Trash2,
   Upload,
+  UserCheck,
   Users,
 } from 'lucide-react';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import BulletinModerationTab from '@/components/admin/BulletinModerationTab';
 import InquiriesTab from '@/components/admin/InquiriesTab';
+import MembersTab from '@/components/admin/MembersTab';
 import SiteContentTab from '@/components/admin/SiteContentTab';
 import { CLUB_INFO, DEFAULT_BOARD_MEMBERS, DEFAULT_CLUB_DETAILS } from '@/data/clubData';
 import { formatBytes, formatLongDate, formatMonthYear, MONTH_NAMES } from '@/lib/dates';
@@ -30,15 +33,18 @@ import { withBase } from '@/lib/paths';
 import {
   getCurrentUserRole,
   getSupabaseClient,
+  invokeEdgeFunction,
   isSafeResourceUrl,
   isSupabaseConfigured,
   RESOURCE_CATEGORIES,
   type Announcement,
   type AppRole,
   type BoardMember,
+  type BulletinPost,
   type ClubDetailsSettings,
   type ClubEvent,
   type Inquiry,
+  type ManagedMember,
   type Meeting,
   type MemberDocument,
   type Newsletter,
@@ -48,13 +54,14 @@ import {
 
 type AdminTab =
   | 'newsletters'
+  | 'bulletin'
+  | 'members'
   | 'meetings'
   | 'notices'
   | 'inbox'
   | 'resources'
   | 'content'
-  | 'board'
-  | 'security';
+  | 'board';
 
 interface PendingDelete {
   title: string;
@@ -99,6 +106,8 @@ export default function AdminPortal() {
   const [documents, setDocuments] = useState<MemberDocument[]>([]);
   const [resources, setResources] = useState<ResourceItem[]>([]);
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
+  const [members, setMembers] = useState<ManagedMember[]>([]);
+  const [bulletinPosts, setBulletinPosts] = useState<BulletinPost[]>([]);
   const [clubDetails, setClubDetails] = useState<ClubDetailsSettings>(DEFAULT_CLUB_DETAILS);
   const [boardMembers, setBoardMembers] = useState<BoardMember[]>(DEFAULT_BOARD_MEMBERS);
 
@@ -174,12 +183,6 @@ export default function AdminPortal() {
   // Form 4: Board Save
   const [savingBoard, setSavingBoard] = useState(false);
 
-  // Form 5: Update Shared Member Password
-  const [newMemberPw, setNewMemberPw] = useState('');
-  const [confirmMemberPw, setConfirmMemberPw] = useState('');
-  const [showNewMemberPw, setShowNewMemberPw] = useState(false);
-  const [updatingPw, setUpdatingPw] = useState(false);
-
   const loginEmailId = useId();
   const loginPasswordId = useId();
 
@@ -192,39 +195,54 @@ export default function AdminPortal() {
     if (!supabase) return;
     setLoading(true);
 
-    const [nlRes, mtgRes, evRes, annRes, docRes, resRes, inqRes, boardRes, detailsRes] =
-      await Promise.all([
-        supabase
-          .from('newsletters')
-          .select('*')
-          .order('issue_year', { ascending: false })
-          .order('issue_month', { ascending: false }),
-        supabase.from('meetings').select('*').order('meeting_date', { ascending: true }),
-        supabase
-          .from('events')
-          .select('*')
-          .order('is_featured', { ascending: false })
-          .order('id', { ascending: true }),
-        supabase
-          .from('announcements')
-          .select('*')
-          .order('is_pinned', { ascending: false })
-          .order('published_at', { ascending: false }),
-        supabase
-          .from('member_documents')
-          .select('*')
-          .order('document_date', { ascending: false, nullsFirst: false })
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('resources')
-          .select('*')
-          .order('category', { ascending: true })
-          .order('sort_order', { ascending: true })
-          .order('name', { ascending: true }),
-        supabase.from('inquiries').select('*').order('created_at', { ascending: false }),
-        supabase.from('site_settings').select('value').eq('key', 'board_members').maybeSingle(),
-        supabase.from('site_settings').select('value').eq('key', 'club_details').maybeSingle(),
-      ]);
+    const [
+      nlRes,
+      mtgRes,
+      evRes,
+      annRes,
+      docRes,
+      resRes,
+      inqRes,
+      bulletinRes,
+      membersRes,
+      boardRes,
+      detailsRes,
+    ] = await Promise.all([
+      supabase
+        .from('newsletters')
+        .select('*')
+        .order('issue_year', { ascending: false })
+        .order('issue_month', { ascending: false }),
+      supabase.from('meetings').select('*').order('meeting_date', { ascending: true }),
+      supabase
+        .from('events')
+        .select('*')
+        .order('is_featured', { ascending: false })
+        .order('id', { ascending: true }),
+      supabase
+        .from('announcements')
+        .select('*')
+        .order('is_pinned', { ascending: false })
+        .order('published_at', { ascending: false }),
+      supabase
+        .from('member_documents')
+        .select('*')
+        .order('document_date', { ascending: false, nullsFirst: false })
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('resources')
+        .select('*')
+        .order('category', { ascending: true })
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true }),
+      supabase.from('inquiries').select('*').order('created_at', { ascending: false }),
+      supabase.from('bulletin_posts').select('*').order('created_at', { ascending: false }),
+      invokeEdgeFunction<{ members?: ManagedMember[] }>(supabase, 'manage-members', {
+        action: 'list',
+      }),
+      supabase.from('site_settings').select('value').eq('key', 'board_members').maybeSingle(),
+      supabase.from('site_settings').select('value').eq('key', 'club_details').maybeSingle(),
+    ]);
 
     if (!nlRes.error) setNewsletters((nlRes.data as Newsletter[]) ?? []);
     if (!mtgRes.error) setMeetings((mtgRes.data as Meeting[]) ?? []);
@@ -233,6 +251,10 @@ export default function AdminPortal() {
     if (!docRes.error) setDocuments((docRes.data as MemberDocument[]) ?? []);
     if (!resRes.error) setResources((resRes.data as ResourceItem[]) ?? []);
     if (!inqRes.error) setInquiries((inqRes.data as Inquiry[]) ?? []);
+    if (!bulletinRes.error) setBulletinPosts((bulletinRes.data as BulletinPost[]) ?? []);
+    if (!membersRes.error && Array.isArray(membersRes.data?.members)) {
+      setMembers(membersRes.data.members);
+    }
     if (!boardRes.error && Array.isArray(boardRes.data?.value)) {
       setBoardMembers(boardRes.data.value as BoardMember[]);
     }
@@ -305,13 +327,24 @@ export default function AdminPortal() {
     if (!supabase) return;
 
     setLoggingIn(true);
-    const { error } = await supabase.auth.signInWithPassword({
-      email: loginEmail.trim(),
+    const identifier = loginEmail.trim();
+    const { data, error } = await invokeEdgeFunction<{
+      session?: { access_token: string; refresh_token: string };
+    }>(supabase, 'member-auth', {
+      action: 'login',
+      identifier,
       password: loginPassword,
     });
 
-    if (error) {
-      setLoginError('Invalid administrator email or password.');
+    if (error || !data?.session) {
+      setLoginError('Invalid administrator username/email or password.');
+      setLoggingIn(false);
+      return;
+    }
+
+    const { error: sessionErr } = await supabase.auth.setSession(data.session);
+    if (sessionErr) {
+      setLoginError(sessionErr.message);
       setLoggingIn(false);
       return;
     }
@@ -797,47 +830,6 @@ export default function AdminPortal() {
     notify('success', 'Executive Board roster updated on the public About & Contact page.');
   }
 
-  // --- SHARED MEMBER PASSWORD UPDATE (via Edge Function) ---
-  async function handleUpdateMemberPassword(e: SyntheticEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setFeedback(null);
-
-    if (newMemberPw.trim().length < 8) {
-      notify('error', 'New member password must be at least 8 characters long.');
-      return;
-    }
-    if (newMemberPw !== confirmMemberPw) {
-      notify('error', 'Passwords do not match. Please re-enter both fields.');
-      return;
-    }
-
-    const supabase = getSupabaseClient();
-    if (!supabase) return;
-
-    setUpdatingPw(true);
-    const { data, error } = await supabase.functions.invoke('update-member-password', {
-      body: { newPassword: newMemberPw.trim() },
-    });
-
-    setUpdatingPw(false);
-
-    if (error) {
-      notify('error', `Password update failed: ${error.message}`);
-      return;
-    }
-    if (data && typeof data === 'object' && 'error' in data && data.error) {
-      notify('error', String(data.error));
-      return;
-    }
-
-    setNewMemberPw('');
-    setConfirmMemberPw('');
-    notify(
-      'success',
-      'Shared member password updated! Share the new password with active club members.'
-    );
-  }
-
   // --- COLLECTOR RESOURCES CRUD ---
   const filteredResources = useMemo(() => {
     const q = resSearch.trim().toLowerCase();
@@ -944,10 +936,20 @@ export default function AdminPortal() {
     });
   }
 
-  // --- INQUIRIES DELETE ---
+  // --- INQUIRIES, MEMBERS & BULLETIN COUNTS / DELETE ---
   const newInquiriesCount = useMemo(
     () => inquiries.filter((item) => item.status === 'new').length,
     [inquiries]
+  );
+
+  const pendingMembersCount = useMemo(
+    () => members.filter((m) => m.status === 'pending').length,
+    [members]
+  );
+
+  const pendingBulletinCount = useMemo(
+    () => bulletinPosts.filter((p) => p.status === 'pending').length,
+    [bulletinPosts]
   );
 
   function requestDeleteInquiry(item: Inquiry) {
@@ -968,16 +970,59 @@ export default function AdminPortal() {
     });
   }
 
+  function requestDeleteMember(member: ManagedMember) {
+    setPendingDelete({
+      title: 'Delete Member Account?',
+      message: `Permanently delete ${member.display_name} (@${member.username}) and any bulletin board posts they submitted? This cannot be undone.`,
+      onConfirm: async () => {
+        const supabase = getSupabaseClient();
+        if (!supabase) return;
+        const { error } = await invokeEdgeFunction(supabase, 'manage-members', {
+          action: 'delete',
+          userId: member.user_id,
+        });
+        if (error) {
+          notify('error', `Could not delete member account: ${error}`);
+          return;
+        }
+        notify('success', `Deleted member account @${member.username}.`);
+        await refreshAllData();
+      },
+    });
+  }
+
+  function requestDeleteBulletinPost(post: BulletinPost) {
+    setPendingDelete({
+      title: 'Delete Bulletin Post?',
+      message: `Permanently delete "${post.title}" by @${post.author_username} and any attached coin photos?`,
+      onConfirm: async () => {
+        const supabase = getSupabaseClient();
+        if (!supabase) return;
+        const { error } = await supabase.from('bulletin_posts').delete().eq('id', post.id);
+        if (error) {
+          notify('error', `Could not delete bulletin post: ${error.message}`);
+          return;
+        }
+        if (post.photo_paths && post.photo_paths.length > 0) {
+          await supabase.storage.from('bulletin-photos').remove(post.photo_paths);
+        }
+        notify('success', `Deleted bulletin post "${post.title}".`);
+        await refreshAllData();
+      },
+    });
+  }
+
   function handleTabKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     const tabs: AdminTab[] = [
       'newsletters',
+      'bulletin',
+      'members',
       'meetings',
       'notices',
       'inbox',
       'resources',
       'content',
       'board',
-      'security',
     ];
     const idx = tabs.indexOf(activeTab);
     if (e.key === 'ArrowRight') {
@@ -1078,13 +1123,12 @@ export default function AdminPortal() {
         <form onSubmit={handleAdminLogin} className="mt-6 space-y-5" aria-labelledby="admin-login-heading">
           <div className="space-y-1.5">
             <label htmlFor={loginEmailId} className="block text-sm font-bold text-navy-900">
-              Admin Email <span aria-hidden="true">*</span>
+              Admin Email or Username <span aria-hidden="true">*</span>
             </label>
             <input
               id={loginEmailId}
-              name="email"
-              type="email"
-              inputMode="email"
+              name="username"
+              type="text"
               autoComplete="username"
               autoCorrect="off"
               autoCapitalize="none"
@@ -1181,21 +1225,25 @@ export default function AdminPortal() {
           </dd>
         </div>
         <div className="archival-card p-4">
+          <dt className="text-xs font-bold uppercase tracking-wider text-ink-600">
+            Members ({pendingMembersCount} pending)
+          </dt>
+          <dd className="font-serif text-3xl font-bold text-navy-900 tabular-nums mt-1">
+            {members.length}
+          </dd>
+        </div>
+        <div className="archival-card p-4">
+          <dt className="text-xs font-bold uppercase tracking-wider text-ink-600">
+            Bulletin ({pendingBulletinCount} pending)
+          </dt>
+          <dd className="font-serif text-3xl font-bold text-navy-900 tabular-nums mt-1">
+            {bulletinPosts.length}
+          </dd>
+        </div>
+        <div className="archival-card p-4">
           <dt className="text-xs font-bold uppercase tracking-wider text-ink-600">Scheduled Meetings</dt>
           <dd className="font-serif text-3xl font-bold text-navy-900 tabular-nums mt-1">
             {meetings.length}
-          </dd>
-        </div>
-        <div className="archival-card p-4">
-          <dt className="text-xs font-bold uppercase tracking-wider text-ink-600">Announcements</dt>
-          <dd className="font-serif text-3xl font-bold text-navy-900 tabular-nums mt-1">
-            {announcements.length}
-          </dd>
-        </div>
-        <div className="archival-card p-4">
-          <dt className="text-xs font-bold uppercase tracking-wider text-ink-600">Member Documents</dt>
-          <dd className="font-serif text-3xl font-bold text-navy-900 tabular-nums mt-1">
-            {documents.length}
           </dd>
         </div>
         <div className="archival-card p-4">
@@ -1238,16 +1286,22 @@ export default function AdminPortal() {
       >
         {(
           [
-            { id: 'newsletters', label: 'Newsletters (PDF)', Icon: BookOpen },
-            { id: 'meetings', label: 'Meetings & Coin Show', Icon: Calendar },
-            { id: 'notices', label: 'Notices & Member Docs', Icon: Megaphone },
-            { id: 'inbox', label: 'Inbox', Icon: Inbox },
-            { id: 'resources', label: 'Resources', Icon: Link2 },
-            { id: 'content', label: 'Site Content & Media', Icon: SlidersHorizontal },
-            { id: 'board', label: 'Executive Board', Icon: Users },
-            { id: 'security', label: 'Member Password', Icon: KeyRound },
+            { id: 'newsletters', label: 'Newsletters (PDF)', Icon: BookOpen, badge: 0 },
+            {
+              id: 'bulletin',
+              label: 'Bulletin Board',
+              Icon: MessageSquare,
+              badge: pendingBulletinCount,
+            },
+            { id: 'members', label: 'Members', Icon: UserCheck, badge: pendingMembersCount },
+            { id: 'meetings', label: 'Meetings & Coin Show', Icon: Calendar, badge: 0 },
+            { id: 'notices', label: 'Notices & Member Docs', Icon: Megaphone, badge: 0 },
+            { id: 'inbox', label: 'Inbox', Icon: Inbox, badge: newInquiriesCount },
+            { id: 'resources', label: 'Resources', Icon: Link2, badge: 0 },
+            { id: 'content', label: 'Site Content & Media', Icon: SlidersHorizontal, badge: 0 },
+            { id: 'board', label: 'Executive Board', Icon: Users, badge: 0 },
           ] as const
-        ).map(({ id, label, Icon }) => (
+        ).map(({ id, label, Icon, badge }) => (
           <button
             key={id}
             type="button"
@@ -1265,7 +1319,7 @@ export default function AdminPortal() {
           >
             <Icon className="w-4 h-4" aria-hidden="true" />
             {label}
-            {id === 'inbox' && newInquiriesCount > 0 && (
+            {badge > 0 && (
               <span
                 className={`px-1.5 py-0.5 rounded-full text-xs font-bold tabular-nums ${
                   activeTab === id
@@ -1273,7 +1327,7 @@ export default function AdminPortal() {
                     : 'bg-gold-100 text-bronze-800 border border-gold-400/50'
                 }`}
               >
-                {newInquiriesCount}
+                {badge}
               </span>
             )}
           </button>
@@ -1436,6 +1490,38 @@ export default function AdminPortal() {
             </ul>
           )}
         </div>
+      </section>
+
+      {/* PANEL 1b: BULLETIN BOARD MODERATION */}
+      <section
+        id="admin-panel-bulletin"
+        role="tabpanel"
+        aria-labelledby="admin-tab-bulletin"
+        hidden={activeTab !== 'bulletin'}
+      >
+        <BulletinModerationTab
+          currentAdminId={userId}
+          posts={bulletinPosts}
+          onNotify={notify}
+          onRefresh={refreshAllData}
+          onRequestDelete={requestDeleteBulletinPost}
+        />
+      </section>
+
+      {/* PANEL 1c: MEMBER ACCOUNTS */}
+      <section
+        id="admin-panel-members"
+        role="tabpanel"
+        aria-labelledby="admin-tab-members"
+        hidden={activeTab !== 'members'}
+      >
+        <MembersTab
+          currentAdminId={userId}
+          members={members}
+          onNotify={notify}
+          onRefresh={refreshAllData}
+          onRequestDelete={requestDeleteMember}
+        />
       </section>
 
       {/* PANEL 2: MEETINGS & COIN SHOW */}
@@ -2629,92 +2715,6 @@ export default function AdminPortal() {
             className="min-h-[48px] px-6 py-2.5 rounded-md bg-navy-900 text-white font-bold text-sm hover:bg-navy-800 disabled:opacity-60 cursor-pointer"
           >
             {savingBoard ? 'Saving Roster…' : 'Save Executive Board Roster'}
-          </button>
-        </form>
-      </section>
-
-      {/* PANEL 5: SHARED MEMBER PASSWORD */}
-      <section
-        id="admin-panel-security"
-        role="tabpanel"
-        aria-labelledby="admin-tab-security"
-        hidden={activeTab !== 'security'}
-      >
-        <form
-          onSubmit={handleUpdateMemberPassword}
-          aria-labelledby="pw-heading"
-          className="archival-card p-6 sm:p-8 max-w-xl space-y-5"
-        >
-          <h2 id="pw-heading" className="font-serif text-2xl font-bold text-navy-900">
-            Update Shared Member Password
-          </h2>
-          <p className="text-sm text-ink-700 leading-relaxed">
-            Rotate the shared password that club members enter on the{' '}
-            <strong>Members Area</strong> (<code>/members</code>). This calls a verified
-            server-side Supabase Edge Function—no password or secret key is ever stored in the
-            website code.
-          </p>
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label htmlFor="new-member-pw" className="block text-sm font-bold text-navy-900">
-                New Member Password <span aria-hidden="true">*</span>
-              </label>
-              <button
-                type="button"
-                aria-pressed={showNewMemberPw}
-                onClick={() => setShowNewMemberPw((v) => !v)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-navy-800 hover:text-bronze-800 cursor-pointer"
-              >
-                {showNewMemberPw ? (
-                  <>
-                    <EyeOff className="w-4 h-4" aria-hidden="true" /> Hide
-                  </>
-                ) : (
-                  <>
-                    <Eye className="w-4 h-4" aria-hidden="true" /> Show
-                  </>
-                )}
-              </button>
-            </div>
-            <p id="new-member-pw-hint" className="text-xs text-ink-600">
-              Use at least 8 characters (a memorable passphrase works best for club members).
-            </p>
-            <input
-              id="new-member-pw"
-              type={showNewMemberPw ? 'text' : 'password'}
-              autoComplete="new-password"
-              aria-describedby="new-member-pw-hint"
-              minLength={8}
-              required
-              value={newMemberPw}
-              onChange={(e) => setNewMemberPw(e.target.value)}
-              className="w-full"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="confirm-member-pw" className="block text-sm font-bold text-navy-900">
-              Confirm New Member Password <span aria-hidden="true">*</span>
-            </label>
-            <input
-              id="confirm-member-pw"
-              type={showNewMemberPw ? 'text' : 'password'}
-              autoComplete="new-password"
-              minLength={8}
-              required
-              value={confirmMemberPw}
-              onChange={(e) => setConfirmMemberPw(e.target.value)}
-              className="w-full"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={updatingPw}
-            className="min-h-[48px] px-6 py-2.5 rounded-md bg-navy-900 text-white font-bold text-sm hover:bg-navy-800 disabled:opacity-60 cursor-pointer"
-          >
-            {updatingPw ? 'Updating Password…' : 'Update Member Password'}
           </button>
         </form>
       </section>

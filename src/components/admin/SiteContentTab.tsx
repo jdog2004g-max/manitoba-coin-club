@@ -1,6 +1,7 @@
 import { useState, type SyntheticEvent } from 'react';
 import { ExternalLink, FileText, Image as ImageIcon, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { clearClubDetailsCache, resolveMembershipPdfUrl } from '@/lib/clubDetails';
+import { withBase } from '@/lib/paths';
 import {
   getSupabaseClient,
   type ClubDetailsSettings,
@@ -245,16 +246,14 @@ export default function SiteContentTab({
                 Official Club Crest / Logo
               </h3>
               <p className="text-xs text-ink-600">
-                Replaces the placeholder bison SVG crest in the header and hero once uploaded
-                (square PNG, SVG, or WebP works best).
+                The official Manitoba Coin Club silver bison medallion is built in by default. Upload
+                an alternate crest/logo here anytime to override it across the site.
               </p>
-              {details.club_logo_url && (
-                <img
-                  src={details.club_logo_url}
-                  alt="Uploaded official MCC emblem preview"
-                  className="w-20 h-20 rounded-full object-contain bg-navy-900 p-1 border border-gold-400/60"
-                />
-              )}
+              <img
+                src={details.club_logo_url || withBase('/images/mcc-logo-192.png')}
+                alt="Official Manitoba Coin Club medallion preview"
+                className="w-20 h-20 rounded-full object-contain bg-navy-900 p-1 border border-gold-400/60"
+              />
             </div>
             <div className="flex flex-wrap gap-2">
               <label className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-md bg-navy-900 text-white text-xs font-semibold hover:bg-navy-800 cursor-pointer">
