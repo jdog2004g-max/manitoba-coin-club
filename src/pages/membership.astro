@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
-import { CLUB_INFO, MEMBERSHIP_BENEFITS, MEMBERSHIP_TIERS } from '@/data/clubData';
+import LiveMembershipDetails from '@/components/LiveMembershipDetails';
+import { CLUB_INFO, MEMBERSHIP_BENEFITS } from '@/data/clubData';
 import { withBase } from '@/lib/paths';
 ---
 
@@ -24,71 +25,8 @@ import { withBase } from '@/lib/paths';
   </section>
 
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-16">
-    <!-- Dues Breakdown -->
-    <section aria-labelledby="dues-heading" class="space-y-6">
-      <div class="max-w-3xl">
-        <h2 id="dues-heading" class="font-serif text-2xl sm:text-3xl font-bold text-navy-900">
-          Annual Membership Tiers (CAD)
-        </h2>
-        <p class="mt-2 text-ink-700">
-          Membership runs on a calendar year (January 1 – December 31) with annual renewals due on
-          or before <strong>January 1</strong>. All rates are in Canadian Dollars (CAD).
-        </p>
-      </div>
-
-      <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-        {
-          MEMBERSHIP_TIERS.map((tier) => (
-            <article
-              class={`archival-card p-6 flex flex-col justify-between ${
-                tier.highlight ? 'ring-2 ring-bronze-700 bg-white' : ''
-              }`}
-            >
-              <div>
-                <div class="flex items-center justify-between gap-2">
-                  <h3 class="font-serif text-2xl font-bold text-navy-900">{tier.name}</h3>
-                  {tier.highlight && (
-                    <span class="text-xs font-bold uppercase tracking-wider bg-gold-100 text-bronze-800 px-2.5 py-0.5 rounded-full">
-                      Most Common
-                    </span>
-                  )}
-                </div>
-                <p class="mt-4 flex items-baseline gap-1">
-                  <span class="font-serif text-4xl font-bold text-navy-900 tabular-nums">
-                    ${tier.priceCad}
-                  </span>
-                  <span class="text-sm font-semibold text-ink-600">CAD / year</span>
-                </p>
-                <p class="mt-2 text-sm font-semibold text-bronze-800">{tier.eligibility}</p>
-                <p class="mt-3 text-sm text-ink-700 leading-relaxed">{tier.detail}</p>
-              </div>
-            </article>
-          ))
-        }
-      </div>
-
-      <!-- Post Sept-30 Bonus Callout -->
-      <div class="bg-gold-100/75 border border-bronze-600/35 rounded-lg p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h3 class="font-serif text-xl font-bold text-navy-900">
-            Joining After September 30? Get the Next Calendar Year Included
-          </h3>
-          <p class="text-sm sm:text-base text-ink-700 mt-1">
-            Per MCC’s official application policy, new members joining after{' '}
-            <strong>September 30</strong> are paid in full for both the remainder of the current
-            year and the entire following calendar year.
-          </p>
-        </div>
-        <a
-          href={CLUB_INFO.membershipFormUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="shrink-0 inline-flex items-center justify-center min-h-[48px] px-5 py-2.5 rounded-md bg-navy-900 text-white font-semibold text-sm hover:bg-navy-800 no-underline"
-        >
-          Download Application (PDF)
-        </a>
-      </div>
-    </section>
+    <!-- Live Dues Breakdown & Self-Hosted / Admin-Uploaded PDF -->
+    <LiveMembershipDetails client:load />
 
     <hr class="reeded-rule" />
 
@@ -124,14 +62,14 @@ import { withBase } from '@/lib/paths';
             <strong class="text-navy-900">Complete the Membership Application:</strong>{' '}
             Download and fill out the official{' '}
             <a
-              href={CLUB_INFO.membershipFormUrl}
+              href={withBase(CLUB_INFO.membershipFormPath)}
               target="_blank"
               rel="noopener noreferrer"
               class="text-bronze-800 font-semibold underline underline-offset-4"
             >
               MCC New/Renewal Membership Application (PDF)
-            </a>
-            , or pick up a printed copy at any monthly meeting.
+            </a>{' '}
+            above, or pick up a printed copy at any monthly meeting.
           </li>
           <li>
             <strong class="text-navy-900">Choose Your Payment Method (CAD):</strong>
@@ -147,6 +85,13 @@ import { withBase } from '@/lib/paths';
                   class="text-bronze-800 font-semibold underline underline-offset-4"
                 >
                   {CLUB_INFO.emails.treasurer}
+                </a>{' '}
+                or use our{' '}
+                <a
+                  href={withBase('/about#contact')}
+                  class="text-bronze-800 font-semibold underline underline-offset-4"
+                >
+                  online inquiry form
                 </a>{' '}
                 to arrange an electronic transfer.
               </li>

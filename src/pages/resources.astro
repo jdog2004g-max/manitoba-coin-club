@@ -1,31 +1,99 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
 import ResourceDirectory from '@/components/ResourceDirectory';
+import { BEGINNER_GUIDE_ITEMS } from '@/data/clubData';
+import { withBase } from '@/lib/paths';
 ---
 
 <BaseLayout
-  title="Collector Resources & Links"
-  description="Curated Canadian and world numismatic resources for Manitoba Coin Club members and visitors: reference catalogues, grading services, sister clubs, Manitoba dealers, and world mints."
+  title="Collector Resources & Starter Guide"
+  description="Beginner and youth coin collecting guide plus curated Canadian and world numismatic resources for Manitoba Coin Club members and visitors."
 >
   <section class="bg-navy-900 text-white py-12 sm:py-16 border-b-2 border-gold-400/40">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <p class="text-xs font-bold uppercase tracking-[0.16em] text-gold-300">
-        Numismatic Reference Directory
+        Education, Starter Guide &amp; Directory
       </p>
       <h1 class="font-serif text-3xl sm:text-5xl font-bold text-white mt-2">
         Collector Resources
       </h1>
       <p class="mt-3 text-lg text-navy-100/90 max-w-3xl leading-relaxed">
-        Trusted references for identifying, grading, researching, and valuing coins, banknotes, and
-        exonumia—alongside Manitoba dealers, neighbouring Western Canadian clubs, and world mints.
+        Essential coin-care tips for new and youth collectors alongside trusted Canadian and world
+        reference catalogues, grading services, Manitoba dealers, sister clubs, and mints.
       </p>
     </div>
   </section>
 
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
-    <ResourceDirectory client:load />
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-14">
+    <!-- New to Collecting? & Youth Corner -->
+    <section
+      id="starter-guide"
+      aria-labelledby="starter-heading"
+      class="scroll-mt-24 space-y-6"
+    >
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div class="max-w-3xl">
+          <p class="text-xs font-bold uppercase tracking-[0.16em] text-bronze-800">
+            Beginner &amp; Youth Corner
+          </p>
+          <h2 id="starter-heading" class="font-serif text-2xl sm:text-3xl font-bold text-navy-900 mt-1">
+            New to Coin Collecting? Start Here
+          </h2>
+          <p class="mt-2 text-ink-700">
+            Whether you’re a young collector starting your first folder or sorting through an
+            inherited jar of Canadian coins, four simple habits protect your collection from day one.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2.5">
+          <a
+            href={withBase('/meetings')}
+            class="inline-flex items-center min-h-[44px] px-4 py-2 rounded-md bg-navy-900 text-white text-sm font-semibold hover:bg-navy-800 no-underline"
+          >
+            Visit a Meeting as a Guest
+          </a>
+          <a
+            href={withBase('/membership')}
+            class="inline-flex items-center min-h-[44px] px-4 py-2 rounded-md border border-parchment-300 bg-white text-navy-900 text-sm font-semibold hover:bg-parchment-100 no-underline"
+          >
+            Youth Membership ($5/yr)
+          </a>
+        </div>
+      </div>
 
-    <p class="mt-12 text-xs text-ink-600 border-t border-parchment-200 pt-6">
+      <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        {
+          BEGINNER_GUIDE_ITEMS.map((tip) => (
+            <article class="archival-card p-5 border-t-4 border-t-bronze-600/80 flex flex-col justify-between">
+              <div>
+                <span class="inline-block text-xs font-bold uppercase tracking-wider bg-gold-100 text-bronze-800 px-2.5 py-0.5 rounded-full">
+                  {tip.badge}
+                </span>
+                <h3 class="font-serif text-xl font-bold text-navy-900 mt-3">{tip.title}</h3>
+                <p class="mt-2 text-sm text-ink-700 leading-relaxed">{tip.body}</p>
+              </div>
+            </article>
+          ))
+        }
+      </div>
+    </section>
+
+    <hr class="reeded-rule" />
+
+    <!-- Searchable Live Resource Directory -->
+    <section aria-labelledby="directory-heading" class="space-y-6">
+      <div>
+        <h2 id="directory-heading" class="font-serif text-2xl sm:text-3xl font-bold text-navy-900">
+          Curated Numismatic Links Directory
+        </h2>
+        <p class="mt-1 text-ink-700">
+          Maintained by the Manitoba Coin Club Executive—search by keyword or filter by category.
+        </p>
+      </div>
+
+      <ResourceDirectory client:load />
+    </section>
+
+    <p class="text-xs text-ink-600 border-t border-parchment-200 pt-6">
       <strong>Disclaimer:</strong> External links are provided as an educational convenience to
       collectors. Inclusion of a dealer, publication, or website does not constitute a formal
       endorsement or commercial guarantee by Manitoba Coin Club Incorporated.

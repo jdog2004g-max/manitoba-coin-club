@@ -82,5 +82,27 @@ const organizationLd = {
     </main>
 
     <Footer />
+
+    <script>
+      import { fetchClubDetails } from '@/lib/clubDetails';
+      import { isSafeResourceUrl } from '@/lib/supabase';
+
+      fetchClubDetails().then((details) => {
+        if (!details.club_logo_url || !isSafeResourceUrl(details.club_logo_url)) return;
+        for (const slot of document.querySelectorAll<HTMLElement>('[data-mcc-logo-slot]')) {
+          const isHero = slot.dataset.mccLogoSlot === 'hero';
+          const size = isHero ? 116 : 46;
+          const img = document.createElement('img');
+          img.src = details.club_logo_url;
+          img.alt = isHero ? 'Official Manitoba Coin Club Emblem' : '';
+          img.width = size;
+          img.height = size;
+          img.className = isHero
+            ? 'w-[116px] h-[116px] rounded-full object-contain bg-navy-900/40 border border-gold-400/50 p-1'
+            : 'w-[46px] h-[46px] rounded-full object-contain bg-navy-950/60 border border-gold-400/60 p-0.5 shrink-0';
+          slot.replaceChildren(img);
+        }
+      });
+    </script>
   </body>
 </html>

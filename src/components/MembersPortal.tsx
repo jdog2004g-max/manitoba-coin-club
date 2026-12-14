@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type S
 import {
   BookOpen,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   FileText,
@@ -10,6 +11,7 @@ import {
   Megaphone,
   Search,
   ShieldCheck,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { CLUB_INFO } from '@/data/clubData';
@@ -64,8 +66,9 @@ export default function MembersPortal() {
   const [yearFilter, setYearFilter] = useState<string>('all');
   const [monthFilter, setMonthFilter] = useState<string>('all');
 
-  // Document filter
+  // Document filters + keyword search
   const [docFilter, setDocFilter] = useState<DocFilter>('all');
+  const [docSearchQuery, setDocSearchQuery] = useState('');
 
   // PDF Preview native <dialog>
   const previewDialogRef = useRef<HTMLDialogElement>(null);
@@ -82,6 +85,7 @@ export default function MembersPortal() {
   const searchFieldId = useId();
   const yearFieldId = useId();
   const monthFieldId = useId();
+  const docSearchFieldId = useId();
   const previewTitleId = useId();
 
   useEffect(() => {
@@ -142,7 +146,8 @@ export default function MembersPortal() {
         .from('newsletters')
         .select('*')
         .order('issue_year', { ascending: false })
-        .order('issue_month', { ascending: false }),
+        .order('issue_month', { ascending: false })
+        .order('created_at', { ascending: false }),
       supabase
         .from('announcements')
         .select('*')
@@ -177,7 +182,6 @@ export default function MembersPortal() {
     };
   }, [role]);
 
-  // Open/close native <dialog> when previewFile changes
   useEffect(() => {
     const dialog = previewDialogRef.current;
     if (!dialog) return;
@@ -261,7 +265,7 @@ export default function MembersPortal() {
     storagePath: string,
     title: string,
     fileName: string,
-    mode: 'preview' | 'download'
+    mode: 'open' | 'preview' | 'download'
   ) {
     const supabase = getSupabaseClient();
     if (!supabase) return;
@@ -283,7 +287,10 @@ export default function MembersPortal() {
       return;
     }
 
-    if (mode === 'download') {
+    if (mode === 'open') {
+      window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+      setStatusMessage(`Opened ${title} in a new tab.`);
+    } else if (mode === 'download') {
       const link = document.createElement('a');
       link.href = data.signedUrl;
       link.download = fileName;
@@ -296,6 +303,8 @@ export default function MembersPortal() {
       setPreviewFile({ title, url: data.signedUrl, fileName });
     }
   }
+
+  const latestNewsletter = newsletters[0] ?? null;
 
   const availableYears = useMemo(() => {
     const years = Array.from(new Set(newsletters.map((n) => n.issue_year)));
@@ -320,9 +329,19 @@ export default function MembersPortal() {
   }, [newsletters, searchQuery, yearFilter, monthFilter]);
 
   const filteredDocuments = useMemo(() => {
-    if (docFilter === 'all') return documents;
-    return documents.filter((d) => d.category === docFilter);
-  }, [documents, docFilter]);
+    const q = docSearchQuery.trim().toLowerCase();
+    return documents.filter((d) => {
+      if (docFilter !== 'all' && d.category !== docFilter) return false;
+      if (!q) return true;
+      return (
+        d.title.toLowerCase().includes(q) ||
+        (d.summary && d.summary.toLowerCase().includes(q)) ||
+        (d.body && d.body.toLowerCase().includes(q)) ||
+        (d.file_name && d.file_name.toLowerCase().includes(q)) ||
+        DOC_CATEGORY_LABELS[d.category].toLowerCase().includes(q)
+      );
+    });
+  }, [documents, docFilter, docSearchQuery]);
 
   function handleTabKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     const tabs: PortalTab[] = ['newsletters', 'notices', 'documents'];
@@ -493,16 +512,17 @@ export default function MembersPortal() {
           </h3>
           <ul className="space-y-2.5 text-sm text-ink-700 pl-5 list-disc">
             <li>
-              <strong><em>{CLUB_INFO.newsletterName}</em> PDF Archive:</strong> Searchable and
-              filterable by year and month, with inline preview and PDF downloads.
+              <strong><em>{CLUB_INFO.newsletterName}</em> PDF Archive:</strong> Featured latest
+              edition plus searchable history by year and month, with mobile-friendly PDF reading
+              and downloads.
             </li>
             <li>
               <strong>Member-Only Notices:</strong> Meeting reminders, club updates, and volunteer
               opportunities.
             </li>
             <li>
-              <strong>Minutes, Library &amp; Auction Lists:</strong> Club governance records,
-              reference library inventories, and upcoming auction sheets.
+              <strong>Minutes, Library &amp; Auction Lists:</strong> Searchable club governance
+              records, reference library inventories, and upcoming auction sheets.
             </li>
           </ul>
           <hr className="reeded-rule" />
@@ -513,6 +533,13 @@ export default function MembersPortal() {
               className="text-bronze-800 font-semibold underline underline-offset-4"
             >
               {CLUB_INFO.emails.treasurer}
+            </a>{' '}
+            or use our{' '}
+            <a
+              href={withBase('/about#contact')}
+              className="text-bronze-800 font-semibold underline underline-offset-4"
+            >
+              contact form
             </a>
             . Not a member yet?{' '}
             <a
@@ -650,6 +677,96 @@ export default function MembersPortal() {
             hidden={activeTab !== 'newsletters'}
             className="space-y-6"
           >
+            {/* Featured Latest Issue Spotlight */}
+            {latestNewsletter && (
+              <article className="bg-navy-900 text-white rounded-lg p-6 sm:p-8 border border-gold-400/45 shadow-md space-y-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.14em] bg-gold-300 text-navy-950 px-3 py-1 rounded-full">
+                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    Latest Issue
+                  </span>
+                  <span className="text-xs font-semibold text-gold-300 tabular-nums">
+                    {formatMonthYear(latestNewsletter.issue_year, latestNewsletter.issue_month)}
+                    {latestNewsletter.issue_label ? ` · ${latestNewsletter.issue_label}` : ''}
+                    {latestNewsletter.file_size_bytes
+                      ? ` · PDF (${formatBytes(latestNewsletter.file_size_bytes)})`
+                      : ''}
+                  </span>
+                </div>
+
+                <div>
+                  <h2 className="font-serif text-2xl sm:text-3xl font-bold text-white">
+                    {latestNewsletter.title}
+                  </h2>
+                  {latestNewsletter.summary && (
+                    <p className="mt-2 text-sm sm:text-base text-navy-100/90 max-w-3xl leading-relaxed">
+                      {latestNewsletter.summary}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openPrivateFile(
+                        'newsletters',
+                        latestNewsletter.storage_path,
+                        latestNewsletter.title,
+                        latestNewsletter.file_name,
+                        'open'
+                      )
+                    }
+                    disabled={
+                      openingFileId === `newsletters:${latestNewsletter.storage_path}:open`
+                    }
+                    className="inline-flex items-center gap-2 min-h-[46px] px-5 py-2.5 rounded-md bg-gold-400 text-navy-950 font-bold text-sm hover:bg-gold-300 cursor-pointer disabled:opacity-60"
+                  >
+                    <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                    Open Full PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openPrivateFile(
+                        'newsletters',
+                        latestNewsletter.storage_path,
+                        latestNewsletter.title,
+                        latestNewsletter.file_name,
+                        'preview'
+                      )
+                    }
+                    disabled={
+                      openingFileId === `newsletters:${latestNewsletter.storage_path}:preview`
+                    }
+                    className="hidden sm:inline-flex items-center gap-2 min-h-[46px] px-4 py-2.5 rounded-md border border-gold-300/65 text-white font-semibold text-sm hover:bg-white/10 cursor-pointer disabled:opacity-60"
+                  >
+                    <Eye className="w-4 h-4" aria-hidden="true" />
+                    Quick Preview
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openPrivateFile(
+                        'newsletters',
+                        latestNewsletter.storage_path,
+                        latestNewsletter.title,
+                        latestNewsletter.file_name,
+                        'download'
+                      )
+                    }
+                    disabled={
+                      openingFileId === `newsletters:${latestNewsletter.storage_path}:download`
+                    }
+                    className="inline-flex items-center gap-2 min-h-[46px] px-4 py-2.5 rounded-md border border-white/25 text-navy-100 font-semibold text-sm hover:bg-white/10 cursor-pointer disabled:opacity-60"
+                  >
+                    <Download className="w-4 h-4" aria-hidden="true" />
+                    Download PDF
+                  </button>
+                </div>
+              </article>
+            )}
+
             <search className="archival-card p-5 space-y-4">
               <form onSubmit={(e) => e.preventDefault()} className="grid gap-4 sm:grid-cols-12">
                 <div className="sm:col-span-6">
@@ -657,7 +774,7 @@ export default function MembersPortal() {
                     Search issues
                   </label>
                   <div className="relative">
-                    <Search className="w-4 h-4 text-ink-500 absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                    <Search className="w-4 h-4 text-ink-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
                     <input
                       id={searchFieldId}
                       type="search"
@@ -779,14 +896,31 @@ export default function MembersPortal() {
                             issue.storage_path,
                             issue.title,
                             issue.file_name,
+                            'open'
+                          )
+                        }
+                        disabled={openingFileId === `newsletters:${issue.storage_path}:open`}
+                        className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-md bg-navy-900 text-white text-sm font-semibold hover:bg-navy-800 cursor-pointer disabled:opacity-60"
+                      >
+                        <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                        Open Full PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openPrivateFile(
+                            'newsletters',
+                            issue.storage_path,
+                            issue.title,
+                            issue.file_name,
                             'preview'
                           )
                         }
                         disabled={openingFileId === `newsletters:${issue.storage_path}:preview`}
-                        className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-md bg-navy-900 text-white text-sm font-semibold hover:bg-navy-800 cursor-pointer disabled:opacity-60"
+                        className="hidden sm:inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-md border border-parchment-300 bg-white text-navy-900 text-sm font-semibold hover:bg-parchment-100 cursor-pointer disabled:opacity-60"
                       >
                         <Eye className="w-4 h-4" aria-hidden="true" />
-                        View PDF
+                        Preview
                       </button>
                       <button
                         type="button"
@@ -800,7 +934,7 @@ export default function MembersPortal() {
                           )
                         }
                         disabled={openingFileId === `newsletters:${issue.storage_path}:download`}
-                        className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-md border border-parchment-300 bg-white text-navy-900 text-sm font-semibold hover:bg-parchment-100 cursor-pointer disabled:opacity-60"
+                        className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-md border border-parchment-300 bg-white text-navy-900 text-sm font-semibold hover:bg-parchment-100 cursor-pointer disabled:opacity-60"
                       >
                         <Download className="w-4 h-4" aria-hidden="true" />
                         Download
@@ -849,7 +983,7 @@ export default function MembersPortal() {
             )}
           </section>
 
-          {/* TAB 3: MINUTES, LIBRARY & AUCTION LISTS */}
+          {/* TAB 3: MINUTES, LIBRARY & AUCTION LISTS (with Search + Category Filters) */}
           <section
             id="panel-documents"
             role="tabpanel"
@@ -857,34 +991,76 @@ export default function MembersPortal() {
             hidden={activeTab !== 'documents'}
             className="space-y-5"
           >
-            <div className="flex flex-wrap gap-2">
-              {(['all', 'minutes', 'library', 'auction', 'bylaws', 'other'] as DocFilter[]).map(
-                (cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    aria-pressed={docFilter === cat}
-                    onClick={() => setDocFilter(cat)}
-                    className={`min-h-[40px] px-3.5 py-1.5 rounded-md text-sm font-semibold border cursor-pointer ${
-                      docFilter === cat
-                        ? 'bg-navy-900 text-white border-navy-900'
-                        : 'bg-white text-navy-900 border-parchment-300 hover:bg-parchment-100'
-                    }`}
-                  >
-                    {cat === 'all' ? 'All Categories' : DOC_CATEGORY_LABELS[cat]}
-                  </button>
-                )
-              )}
-            </div>
+            <search className="archival-card p-5 space-y-4">
+              <form onSubmit={(e) => e.preventDefault()} className="space-y-4">
+                <div>
+                  <label htmlFor={docSearchFieldId} className="block text-sm font-bold text-navy-900 mb-1">
+                    Search minutes, library books, or auction lots
+                  </label>
+                  <div className="relative">
+                    <Search
+                      className="w-4 h-4 text-ink-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id={docSearchFieldId}
+                      type="search"
+                      value={docSearchQuery}
+                      onChange={(e) => setDocSearchQuery(e.target.value)}
+                      placeholder="Search document title, keywords, book titles, or lots…"
+                      className="w-full pl-10 pr-10"
+                    />
+                    {docSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setDocSearchQuery('')}
+                        aria-label="Clear document search"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded text-ink-600 hover:bg-parchment-100 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {(['all', 'minutes', 'library', 'auction', 'bylaws', 'other'] as DocFilter[]).map(
+                    (cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        aria-pressed={docFilter === cat}
+                        onClick={() => setDocFilter(cat)}
+                        className={`min-h-[40px] px-3.5 py-1.5 rounded-md text-sm font-semibold border cursor-pointer ${
+                          docFilter === cat
+                            ? 'bg-navy-900 text-white border-navy-900'
+                            : 'bg-white text-navy-900 border-parchment-300 hover:bg-parchment-100'
+                        }`}
+                      >
+                        {cat === 'all' ? 'All Categories' : DOC_CATEGORY_LABELS[cat]}
+                      </button>
+                    )
+                  )}
+                </div>
+              </form>
+
+              <p role="status" aria-live="polite" className="text-sm text-ink-600 pt-1 border-t border-parchment-200">
+                Showing <strong className="text-navy-900 tabular-nums">{filteredDocuments.length}</strong>{' '}
+                of <span className="tabular-nums">{documents.length}</span> club documents
+              </p>
+            </search>
 
             {filteredDocuments.length === 0 ? (
               <div className="archival-card p-8 text-center">
                 <p className="font-serif text-xl font-bold text-navy-900">
-                  No documents posted in this category yet
+                  {documents.length === 0
+                    ? 'No documents posted yet'
+                    : 'No matching documents found'}
                 </p>
                 <p className="text-sm text-ink-700 mt-1">
-                  Meeting minutes, club library lists, and auction sheets added by the Executive
-                  will appear here.
+                  {documents.length === 0
+                    ? 'Meeting minutes, club library lists, and auction sheets added by the Executive will appear here.'
+                    : 'Try clearing your search or selecting “All Categories”.'}
                 </p>
               </div>
             ) : (
@@ -911,22 +1087,40 @@ export default function MembersPortal() {
                     {doc.storage_path && doc.file_name && (
                       <div className="flex flex-wrap gap-2.5 pt-2">
                         {doc.file_name.toLowerCase().endsWith('.pdf') && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openPrivateFile(
-                                'member-docs',
-                                doc.storage_path!,
-                                doc.title,
-                                doc.file_name!,
-                                'preview'
-                              )
-                            }
-                            className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 rounded-md bg-navy-900 text-white text-sm font-semibold hover:bg-navy-800 cursor-pointer"
-                          >
-                            <Eye className="w-4 h-4" aria-hidden="true" />
-                            Preview PDF
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openPrivateFile(
+                                  'member-docs',
+                                  doc.storage_path!,
+                                  doc.title,
+                                  doc.file_name!,
+                                  'open'
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 rounded-md bg-navy-900 text-white text-sm font-semibold hover:bg-navy-800 cursor-pointer"
+                            >
+                              <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                              Open Full PDF
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openPrivateFile(
+                                  'member-docs',
+                                  doc.storage_path!,
+                                  doc.title,
+                                  doc.file_name!,
+                                  'preview'
+                                )
+                              }
+                              className="hidden sm:inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-md border border-parchment-300 bg-white text-navy-900 text-sm font-semibold hover:bg-parchment-100 cursor-pointer"
+                            >
+                              <Eye className="w-4 h-4" aria-hidden="true" />
+                              Preview
+                            </button>
+                          </>
                         )}
                         <button
                           type="button"

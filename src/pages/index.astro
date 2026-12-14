@@ -67,7 +67,7 @@ import { withBase } from '@/lib/paths';
 
         <div class="hidden lg:flex lg:col-span-4 justify-end">
           <div class="bg-navy-950/75 border border-gold-400/35 rounded-xl p-6 text-center max-w-xs w-full shadow-2xl">
-            <div class="flex justify-center">
+            <div class="flex justify-center" data-mcc-logo-slot="hero">
               <ClubCrest size={116} decorative={true} />
             </div>
             <p class="font-serif text-lg font-bold text-white mt-4">
@@ -102,7 +102,13 @@ import { withBase } from '@/lib/paths';
       <p class="mt-4 text-base sm:text-lg text-ink-700 leading-relaxed">
         Whether you just inherited a jar of Canadian silver coins, collect ancient bronze, study
         chartered banknotes, or specialize in Manitoba trade tokens, MCC offers a friendly table,
-        practical mentorship, and lively monthly programs.
+        practical mentorship, and lively monthly programs.{' '}
+        <a
+          href={withBase('/resources#starter-guide')}
+          class="text-bronze-800 font-semibold underline underline-offset-4 hover:text-navy-900"
+        >
+          New to collecting? Read our Starter &amp; Youth Guide &rarr;
+        </a>
       </p>
     </div>
 

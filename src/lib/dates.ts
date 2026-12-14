@@ -61,9 +61,9 @@ export function formatBytes(bytes: number | null | undefined): string {
 }
 
 /**
- * Generates an RFC 5545 .ics calendar file string for a club meeting.
+ * Generates an RFC 5545 .ics calendar file string for one or more club meetings.
  */
-export function buildMeetingIcs(meeting: {
+function buildVEventLines(meeting: {
   meeting_date: string;
   title: string;
   location_name: string;
@@ -71,7 +71,7 @@ export function buildMeetingIcs(meeting: {
   speaker_name?: string | null;
   speaker_topic?: string | null;
   notes?: string | null;
-}): string {
+}): string[] {
   const compact = meeting.meeting_date.replaceAll('-', '');
   const details = [
     meeting.speaker_topic && meeting.speaker_topic !== '[TBD]'
@@ -84,9 +84,6 @@ export function buildMeetingIcs(meeting: {
     .join('\\n');
 
   return [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Manitoba Coin Club Inc.//Website//EN',
     'BEGIN:VEVENT',
     `UID:mcc-meeting-${compact}@manitobacoinclub.org`,
     `DTSTART;TZID=America/Winnipeg:${compact}T140000`,
@@ -95,6 +92,48 @@ export function buildMeetingIcs(meeting: {
     `LOCATION:${meeting.location_name}, ${meeting.location_address}`,
     `DESCRIPTION:${details}`,
     'END:VEVENT',
+  ];
+}
+
+export function buildMeetingIcs(meeting: {
+  meeting_date: string;
+  title: string;
+  location_name: string;
+  location_address: string;
+  speaker_name?: string | null;
+  speaker_topic?: string | null;
+  notes?: string | null;
+}): string {
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Manitoba Coin Club Inc.//Website//EN',
+    'X-WR-CALNAME:Manitoba Coin Club Meetings',
+    ...buildVEventLines(meeting),
+    'END:VCALENDAR',
+  ].join('\r\n');
+}
+
+export function buildMeetingsSeriesIcs(
+  meetings: Array<{
+    meeting_date: string;
+    title: string;
+    location_name: string;
+    location_address: string;
+    speaker_name?: string | null;
+    speaker_topic?: string | null;
+    notes?: string | null;
+    is_cancelled?: boolean;
+  }>,
+  calendarName = 'Manitoba Coin Club Meetings'
+): string {
+  const active = meetings.filter((m) => !m.is_cancelled);
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Manitoba Coin Club Inc.//Website//EN',
+    `X-WR-CALNAME:${calendarName}`,
+    ...active.flatMap((m) => buildVEventLines(m)),
     'END:VCALENDAR',
   ].join('\r\n');
 }

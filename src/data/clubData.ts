@@ -1,4 +1,11 @@
-import type { Announcement, BoardMember, ClubEvent, Meeting } from '@/lib/supabase';
+import type {
+  Announcement,
+  BoardMember,
+  ClubDetailsSettings,
+  ClubEvent,
+  Meeting,
+  MembershipTier,
+} from '@/lib/supabase';
 
 export const CLUB_INFO = {
   legalName: 'Manitoba Coin Club, Incorporated',
@@ -22,8 +29,7 @@ export const CLUB_INFO = {
     treasurer: 'treasurer@manitobacoinclub.org',
     webmaster: 'webmaster@manitobacoinclub.org',
   },
-  membershipFormUrl:
-    'https://manitobacoinclub.org/index_htm_files/NEW%20Membership%20App%20-%20MCC.pdf',
+  membershipFormPath: '/docs/mcc-membership-application.pdf',
 } as const;
 
 export const AFFILIATIONS = [
@@ -75,7 +81,7 @@ export const CORE_VALUES = [
   },
 ] as const;
 
-export const MEMBERSHIP_TIERS = [
+export const MEMBERSHIP_TIERS: MembershipTier[] = [
   {
     name: 'Youth',
     priceCad: 5,
@@ -103,6 +109,44 @@ export const MEMBERSHIP_TIERS = [
     eligibility: 'Organizations & institutions',
     detail: 'For numismatic organizations, museums, mints, and academic institutions (maximum 2 representatives permitted).',
     highlight: false,
+  },
+];
+
+export const DEFAULT_CLUB_DETAILS: ClubDetailsSettings = {
+  mint_checkin_notes:
+    'Located off Lagimodiere Boulevard (Route 20) near the Trans-Canada Highway in east Winnipeg. Visitor parking and room check-in notes: [TBD — Executive to confirm entrance/check-in instructions].',
+  history_milestones:
+    'Additional historical milestones and archival highlights since 1954 can be updated here directly from the Executive Admin Portal ([TBD]).',
+  membership_pdf_url: '',
+  membership_pdf_label: 'MCC New/Renewal Membership Application (PDF)',
+  club_logo_url: '',
+  venue_photo_url: '',
+  venue_photo_caption: 'Winnipeg Royal Canadian Mint — monthly meeting venue',
+  show_photo_url: '',
+  show_photo_caption: 'Manitoba Coin Club Annual Coin, Stamp & Collectible Show',
+  membership_tiers: MEMBERSHIP_TIERS,
+};
+
+export const BEGINNER_GUIDE_ITEMS = [
+  {
+    badge: 'Golden Rule #1',
+    title: 'Never Clean or Polish Old Coins',
+    body: 'Wiping, scrubbing, or dipping coins leaves microscopic hairlines and strips original mint lustre—often reducing a rare coin’s collector value by half or more. Always hold coins by their edges only.',
+  },
+  {
+    badge: 'Safe Storage',
+    title: 'Choose PVC-Free Holders',
+    body: 'Avoid soft, bendable vinyl album pages that smell like a shower curtain—over time PVC releases acids that turn copper and silver coins green and sticky. Use cardboard 2×2 flips, archival Mylar sleeves, or rigid acrylic capsules.',
+  },
+  {
+    badge: 'Free Guidance',
+    title: 'Bring Your Coins for an Informal Appraisal',
+    body: 'Inherited a collection or found an unusual piece? Bring a few items to any second-Saturday meeting at the Royal Canadian Mint. Experienced club members gladly help identify coins and share honest, no-pressure collector guidance.',
+  },
+  {
+    badge: 'Youth Corner ($5/yr)',
+    title: 'Young Collectors & Families Welcome',
+    body: 'Youth under 18 can join MCC for just $5 CAD/year (or join under a $20 Family membership). Beginners enjoy hands-on mentorship, show-and-tell tables, friendly draws, and starter tips for building a Canadian circulation set.',
   },
 ] as const;
 
@@ -312,6 +356,8 @@ export const DEFAULT_COIN_SHOW: ClubEvent = {
     '[TBD] — Dealer table pricing, setup hours, and bourse inquiries will be posted once confirmed. Contact president@manitobacoinclub.org for early inquiries.',
   description:
     'Manitoba Coin Club’s flagship weekend bourse featuring Canadian and world coins, banknotes, stamps, tokens, medals, and collectibles from regional dealers.',
+  poster_url: null,
+  poster_image_url: null,
   is_featured: true,
   is_published: true,
 };

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Calendar, Clock, Download, MapPin, Megaphone, Sparkles } from 'lucide-react';
+import { Calendar, Clock, Download, FileText, MapPin, Megaphone, Sparkles } from 'lucide-react';
 import {
   CLUB_INFO,
   DEFAULT_ANNOUNCEMENTS,
@@ -10,6 +10,7 @@ import { buildMeetingIcs, formatLongDate, getTodayIsoLocal } from '@/lib/dates';
 import { withBase } from '@/lib/paths';
 import {
   getSupabaseClient,
+  isSafeResourceUrl,
   type Announcement,
   type ClubEvent,
   type Meeting,
@@ -239,6 +240,17 @@ export default function LiveHomeHighlights() {
             >
               Show &amp; Dealer Details
             </a>
+            {featuredShow?.poster_url && isSafeResourceUrl(featuredShow.poster_url) && (
+              <a
+                href={featuredShow.poster_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 justify-center min-h-[44px] px-4 py-2.5 rounded-md border border-gold-300/70 text-gold-100 font-semibold text-sm hover:bg-white/10 no-underline transition-colors"
+              >
+                <FileText className="w-4 h-4" aria-hidden="true" />
+                View Show Poster
+              </a>
+            )}
           </div>
         </article>
       </div>

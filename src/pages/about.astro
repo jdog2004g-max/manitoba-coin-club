@@ -1,6 +1,8 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
+import ContactInquiryForm from '@/components/ContactInquiryForm';
 import LiveBoardRoster from '@/components/LiveBoardRoster';
+import LiveHistoryNote from '@/components/LiveHistoryNote';
 import { AFFILIATIONS, CLUB_INFO, COLLECTING_AREAS, CORE_VALUES } from '@/data/clubData';
 ---
 
@@ -43,10 +45,7 @@ import { AFFILIATIONS, CLUB_INFO, COLLECTING_AREAS, CORE_VALUES } from '@/data/c
           and maintains active memberships with the Ontario Numismatic Association (ONA) and the
           American Numismatic Association (ANA).
         </p>
-        <p class="text-sm text-ink-600 bg-parchment-100/75 border border-parchment-200 rounded-md p-4">
-          <strong>Historical Timeline Note:</strong> Additional historical milestones and archival
-          highlights since 1954 can be expanded here once reviewed by the Executive Board (<code>[TBD]</code>).
-        </p>
+        <LiveHistoryNote client:load />
       </div>
 
       <aside class="lg:col-span-5 archival-card p-6 space-y-4">
@@ -91,15 +90,15 @@ import { AFFILIATIONS, CLUB_INFO, COLLECTING_AREAS, CORE_VALUES } from '@/data/c
 
     <hr class="reeded-rule" />
 
-    <!-- Contact Details -->
-    <section id="contact" aria-labelledby="contact-heading" class="scroll-mt-24 space-y-6">
+    <!-- Contact Details & Online Inquiry Form -->
+    <section id="contact" aria-labelledby="contact-heading" class="scroll-mt-24 space-y-8">
       <div>
         <h2 id="contact-heading" class="font-serif text-2xl sm:text-3xl font-bold text-navy-900">
           Contact Manitoba Coin Club
         </h2>
         <p class="mt-1 text-ink-700">
-          Reach our volunteer officers directly by email or postal mail, or visit us in person at
-          our next monthly meeting.
+          Send a message using our built-in inquiry form below, reach our volunteer officers by
+          email or postal mail, or visit us in person at our next monthly meeting.
         </p>
       </div>
 
@@ -161,6 +160,9 @@ import { AFFILIATIONS, CLUB_INFO, COLLECTING_AREAS, CORE_VALUES } from '@/data/c
           </p>
         </article>
       </div>
+
+      <!-- Built-in Supabase Contact Form (replaces legacy Jotform ad widget) -->
+      <ContactInquiryForm client:load />
 
       <!-- Affiliations Summary -->
       <div class="archival-card p-6 bg-parchment-100/60">

@@ -28,6 +28,8 @@ export interface ClubEvent {
   admission_info: string | null;
   dealer_info: string | null;
   description: string | null;
+  poster_url: string | null;
+  poster_image_url: string | null;
   is_featured: boolean;
   is_published: boolean;
 }
@@ -106,6 +108,43 @@ export interface ResourceItem {
 export function isSafeResourceUrl(url: string): boolean {
   const trimmed = url.trim().toLowerCase();
   return trimmed.startsWith('https://') || trimmed.startsWith('http://') || trimmed.startsWith('mailto:');
+}
+
+export interface MembershipTier {
+  name: string;
+  priceCad: number;
+  eligibility: string;
+  detail: string;
+  highlight: boolean;
+}
+
+export interface ClubDetailsSettings {
+  mint_checkin_notes: string;
+  history_milestones: string;
+  membership_pdf_url: string;
+  membership_pdf_label: string;
+  club_logo_url: string;
+  venue_photo_url: string;
+  venue_photo_caption: string;
+  show_photo_url: string;
+  show_photo_caption: string;
+  membership_tiers: MembershipTier[];
+}
+
+export type InquiryType = 'general' | 'membership' | 'coin_show' | 'appraisal' | 'other';
+export type InquiryStatus = 'new' | 'read' | 'replied' | 'archived';
+
+export interface Inquiry {
+  id: number;
+  inquiry_type: InquiryType;
+  sender_name: string;
+  sender_email: string;
+  subject: string;
+  message: string;
+  status: InquiryStatus;
+  admin_notes: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export type AppRole = 'member' | 'admin';

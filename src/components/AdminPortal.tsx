@@ -6,6 +6,8 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Image as ImageIcon,
+  Inbox,
   KeyRound,
   Link2,
   LogOut,
@@ -14,12 +16,15 @@ import {
   Plus,
   Search,
   Shield,
+  SlidersHorizontal,
   Trash2,
   Upload,
   Users,
 } from 'lucide-react';
 import ConfirmDialog from '@/components/ConfirmDialog';
-import { CLUB_INFO, DEFAULT_BOARD_MEMBERS } from '@/data/clubData';
+import InquiriesTab from '@/components/admin/InquiriesTab';
+import SiteContentTab from '@/components/admin/SiteContentTab';
+import { CLUB_INFO, DEFAULT_BOARD_MEMBERS, DEFAULT_CLUB_DETAILS } from '@/data/clubData';
 import { formatBytes, formatLongDate, formatMonthYear, MONTH_NAMES } from '@/lib/dates';
 import { withBase } from '@/lib/paths';
 import {
@@ -31,7 +36,9 @@ import {
   type Announcement,
   type AppRole,
   type BoardMember,
+  type ClubDetailsSettings,
   type ClubEvent,
+  type Inquiry,
   type Meeting,
   type MemberDocument,
   type Newsletter,
@@ -39,7 +46,15 @@ import {
   type ResourceItem,
 } from '@/lib/supabase';
 
-type AdminTab = 'newsletters' | 'meetings' | 'notices' | 'resources' | 'board' | 'security';
+type AdminTab =
+  | 'newsletters'
+  | 'meetings'
+  | 'notices'
+  | 'inbox'
+  | 'resources'
+  | 'content'
+  | 'board'
+  | 'security';
 
 interface PendingDelete {
   title: string;
@@ -83,6 +98,8 @@ export default function AdminPortal() {
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [documents, setDocuments] = useState<MemberDocument[]>([]);
   const [resources, setResources] = useState<ResourceItem[]>([]);
+  const [inquiries, setInquiries] = useState<Inquiry[]>([]);
+  const [clubDetails, setClubDetails] = useState<ClubDetailsSettings>(DEFAULT_CLUB_DETAILS);
   const [boardMembers, setBoardMembers] = useState<BoardMember[]>(DEFAULT_BOARD_MEMBERS);
 
   // Form 1: Newsletter Upload
@@ -118,6 +135,9 @@ export default function AdminPortal() {
   const [evAdmission, setEvAdmission] = useState('');
   const [evDealerInfo, setEvDealerInfo] = useState('');
   const [evDescription, setEvDescription] = useState('');
+  const [evPosterUrl, setEvPosterUrl] = useState('');
+  const [evPosterImageUrl, setEvPosterImageUrl] = useState('');
+  const [uploadingEvAsset, setUploadingEvAsset] = useState<'poster' | 'image' | null>(null);
   const [evFeatured, setEvFeatured] = useState(true);
   const [savingEvent, setSavingEvent] = useState(false);
 
@@ -172,36 +192,39 @@ export default function AdminPortal() {
     if (!supabase) return;
     setLoading(true);
 
-    const [nlRes, mtgRes, evRes, annRes, docRes, resRes, boardRes] = await Promise.all([
-      supabase
-        .from('newsletters')
-        .select('*')
-        .order('issue_year', { ascending: false })
-        .order('issue_month', { ascending: false }),
-      supabase.from('meetings').select('*').order('meeting_date', { ascending: true }),
-      supabase
-        .from('events')
-        .select('*')
-        .order('is_featured', { ascending: false })
-        .order('id', { ascending: true }),
-      supabase
-        .from('announcements')
-        .select('*')
-        .order('is_pinned', { ascending: false })
-        .order('published_at', { ascending: false }),
-      supabase
-        .from('member_documents')
-        .select('*')
-        .order('document_date', { ascending: false, nullsFirst: false })
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('resources')
-        .select('*')
-        .order('category', { ascending: true })
-        .order('sort_order', { ascending: true })
-        .order('name', { ascending: true }),
-      supabase.from('site_settings').select('value').eq('key', 'board_members').maybeSingle(),
-    ]);
+    const [nlRes, mtgRes, evRes, annRes, docRes, resRes, inqRes, boardRes, detailsRes] =
+      await Promise.all([
+        supabase
+          .from('newsletters')
+          .select('*')
+          .order('issue_year', { ascending: false })
+          .order('issue_month', { ascending: false }),
+        supabase.from('meetings').select('*').order('meeting_date', { ascending: true }),
+        supabase
+          .from('events')
+          .select('*')
+          .order('is_featured', { ascending: false })
+          .order('id', { ascending: true }),
+        supabase
+          .from('announcements')
+          .select('*')
+          .order('is_pinned', { ascending: false })
+          .order('published_at', { ascending: false }),
+        supabase
+          .from('member_documents')
+          .select('*')
+          .order('document_date', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('resources')
+          .select('*')
+          .order('category', { ascending: true })
+          .order('sort_order', { ascending: true })
+          .order('name', { ascending: true }),
+        supabase.from('inquiries').select('*').order('created_at', { ascending: false }),
+        supabase.from('site_settings').select('value').eq('key', 'board_members').maybeSingle(),
+        supabase.from('site_settings').select('value').eq('key', 'club_details').maybeSingle(),
+      ]);
 
     if (!nlRes.error) setNewsletters((nlRes.data as Newsletter[]) ?? []);
     if (!mtgRes.error) setMeetings((mtgRes.data as Meeting[]) ?? []);
@@ -209,8 +232,24 @@ export default function AdminPortal() {
     if (!annRes.error) setAnnouncements((annRes.data as Announcement[]) ?? []);
     if (!docRes.error) setDocuments((docRes.data as MemberDocument[]) ?? []);
     if (!resRes.error) setResources((resRes.data as ResourceItem[]) ?? []);
+    if (!inqRes.error) setInquiries((inqRes.data as Inquiry[]) ?? []);
     if (!boardRes.error && Array.isArray(boardRes.data?.value)) {
       setBoardMembers(boardRes.data.value as BoardMember[]);
+    }
+    if (
+      !detailsRes.error &&
+      detailsRes.data?.value &&
+      typeof detailsRes.data.value === 'object'
+    ) {
+      const raw = detailsRes.data.value as Partial<ClubDetailsSettings>;
+      setClubDetails({
+        ...DEFAULT_CLUB_DETAILS,
+        ...raw,
+        membership_tiers:
+          Array.isArray(raw.membership_tiers) && raw.membership_tiers.length > 0
+            ? raw.membership_tiers
+            : DEFAULT_CLUB_DETAILS.membership_tiers,
+      });
     }
 
     setLoading(false);
@@ -472,6 +511,8 @@ export default function AdminPortal() {
     setEvAdmission(ev.admission_info ?? '');
     setEvDealerInfo(ev.dealer_info ?? '');
     setEvDescription(ev.description ?? '');
+    setEvPosterUrl(ev.poster_url ?? '');
+    setEvPosterImageUrl(ev.poster_image_url ?? '');
     setEvFeatured(ev.is_featured);
   }
 
@@ -485,7 +526,54 @@ export default function AdminPortal() {
     setEvAdmission('');
     setEvDealerInfo('');
     setEvDescription('');
+    setEvPosterUrl('');
+    setEvPosterImageUrl('');
     setEvFeatured(true);
+  }
+
+  async function handleUploadEventAsset(file: File, kind: 'poster' | 'image') {
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    if (kind === 'poster') {
+      const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+      if (!isPdf) {
+        notify('error', 'Show poster download must be a PDF file.');
+        return;
+      }
+    } else if (!file.type.startsWith('image/')) {
+      notify('error', 'Poster preview must be an image file (PNG, JPG, or WebP).');
+      return;
+    }
+
+    setUploadingEvAsset(kind);
+    const ext = file.name.split('.').pop()?.toLowerCase() || (kind === 'poster' ? 'pdf' : 'png');
+    const storagePath = `posters/${Date.now()}-${sanitizeFileSlug(evTitle || file.name)}.${ext}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from('public-assets')
+      .upload(storagePath, file, { contentType: file.type || undefined, upsert: false });
+
+    setUploadingEvAsset(null);
+    if (uploadError) {
+      notify('error', `Upload failed: ${uploadError.message}`);
+      return;
+    }
+
+    const { data } = supabase.storage.from('public-assets').getPublicUrl(storagePath);
+    if (kind === 'poster') {
+      setEvPosterUrl(data.publicUrl);
+      notify(
+        'success',
+        'Show Poster PDF uploaded. Click "Save Coin Show Changes" to publish it on the site.'
+      );
+    } else {
+      setEvPosterImageUrl(data.publicUrl);
+      notify(
+        'success',
+        'Poster preview image uploaded. Click "Save Coin Show Changes" to publish it on the site.'
+      );
+    }
   }
 
   async function handleSaveEvent(e: SyntheticEvent<HTMLFormElement>) {
@@ -495,6 +583,13 @@ export default function AdminPortal() {
 
     setSavingEvent(true);
     setFeedback(null);
+
+    const safePosterUrl =
+      evPosterUrl.trim() && isSafeResourceUrl(evPosterUrl.trim()) ? evPosterUrl.trim() : null;
+    const safePosterImageUrl =
+      evPosterImageUrl.trim() && isSafeResourceUrl(evPosterImageUrl.trim())
+        ? evPosterImageUrl.trim()
+        : null;
 
     const payload = {
       title: evTitle.trim(),
@@ -506,6 +601,8 @@ export default function AdminPortal() {
       admission_info: evAdmission.trim() || null,
       dealer_info: evDealerInfo.trim() || null,
       description: evDescription.trim() || null,
+      poster_url: safePosterUrl,
+      poster_image_url: safePosterImageUrl,
       is_featured: evFeatured,
       is_published: true,
     };
@@ -847,8 +944,41 @@ export default function AdminPortal() {
     });
   }
 
+  // --- INQUIRIES DELETE ---
+  const newInquiriesCount = useMemo(
+    () => inquiries.filter((item) => item.status === 'new').length,
+    [inquiries]
+  );
+
+  function requestDeleteInquiry(item: Inquiry) {
+    setPendingDelete({
+      title: 'Delete Inquiry?',
+      message: `Permanently delete the inquiry from ${item.sender_name} (${item.sender_email})?`,
+      onConfirm: async () => {
+        const supabase = getSupabaseClient();
+        if (!supabase) return;
+        const { error } = await supabase.from('inquiries').delete().eq('id', item.id);
+        if (error) {
+          notify('error', `Could not delete inquiry: ${error.message}`);
+          return;
+        }
+        notify('success', `Deleted inquiry from ${item.sender_name}.`);
+        await refreshAllData();
+      },
+    });
+  }
+
   function handleTabKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    const tabs: AdminTab[] = ['newsletters', 'meetings', 'notices', 'resources', 'board', 'security'];
+    const tabs: AdminTab[] = [
+      'newsletters',
+      'meetings',
+      'notices',
+      'inbox',
+      'resources',
+      'content',
+      'board',
+      'security',
+    ];
     const idx = tabs.indexOf(activeTab);
     if (e.key === 'ArrowRight') {
       e.preventDefault();
@@ -1043,7 +1173,7 @@ export default function AdminPortal() {
       </div>
 
       {/* Summary Counts */}
-      <dl className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+      <dl className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
         <div className="archival-card p-4">
           <dt className="text-xs font-bold uppercase tracking-wider text-ink-600">Newsletter PDFs</dt>
           <dd className="font-serif text-3xl font-bold text-navy-900 tabular-nums mt-1">
@@ -1072,6 +1202,14 @@ export default function AdminPortal() {
           <dt className="text-xs font-bold uppercase tracking-wider text-ink-600">Collector Resources</dt>
           <dd className="font-serif text-3xl font-bold text-navy-900 tabular-nums mt-1">
             {resources.length}
+          </dd>
+        </div>
+        <div className="archival-card p-4">
+          <dt className="text-xs font-bold uppercase tracking-wider text-ink-600">
+            Inbox ({newInquiriesCount} new)
+          </dt>
+          <dd className="font-serif text-3xl font-bold text-navy-900 tabular-nums mt-1">
+            {inquiries.length}
           </dd>
         </div>
       </dl>
@@ -1103,7 +1241,9 @@ export default function AdminPortal() {
             { id: 'newsletters', label: 'Newsletters (PDF)', Icon: BookOpen },
             { id: 'meetings', label: 'Meetings & Coin Show', Icon: Calendar },
             { id: 'notices', label: 'Notices & Member Docs', Icon: Megaphone },
+            { id: 'inbox', label: 'Inbox', Icon: Inbox },
             { id: 'resources', label: 'Resources', Icon: Link2 },
+            { id: 'content', label: 'Site Content & Media', Icon: SlidersHorizontal },
             { id: 'board', label: 'Executive Board', Icon: Users },
             { id: 'security', label: 'Member Password', Icon: KeyRound },
           ] as const
@@ -1125,6 +1265,17 @@ export default function AdminPortal() {
           >
             <Icon className="w-4 h-4" aria-hidden="true" />
             {label}
+            {id === 'inbox' && newInquiriesCount > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-xs font-bold tabular-nums ${
+                  activeTab === id
+                    ? 'bg-gold-300 text-navy-950'
+                    : 'bg-gold-100 text-bronze-800 border border-gold-400/50'
+                }`}
+              >
+                {newInquiriesCount}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -1638,6 +1789,94 @@ export default function AdminPortal() {
               />
             </div>
 
+            {/* Show Poster PDF & Preview Image Uploaders */}
+            <div className="pt-3 border-t border-parchment-200 space-y-4">
+              <div>
+                <label htmlFor="ev-poster-pdf" className="block text-sm font-bold text-navy-900 mb-1">
+                  Show Poster PDF (optional — shown on Home &amp; Meetings)
+                </label>
+                {evPosterUrl && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2 p-2.5 rounded bg-parchment-50 border border-parchment-200 text-xs">
+                    <a
+                      href={evPosterUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-navy-900 underline"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-bronze-700" aria-hidden="true" />
+                      Current Show Poster PDF
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setEvPosterUrl('')}
+                      className="text-crimson-700 font-semibold hover:underline cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
+                <input
+                  id="ev-poster-pdf"
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  disabled={uploadingEvAsset !== null}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleUploadEventAsset(file, 'poster');
+                    e.target.value = '';
+                  }}
+                  className="block w-full text-sm text-ink-700 file:mr-3 file:py-2 file:px-4 file:rounded-md file:border-0 file:bg-navy-100 file:text-navy-900 file:font-semibold hover:file:bg-parchment-200 cursor-pointer"
+                />
+                {uploadingEvAsset === 'poster' && (
+                  <p className="text-xs text-ink-600 mt-1">Uploading Show Poster PDF…</p>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="ev-poster-img" className="block text-sm font-bold text-navy-900 mb-1">
+                  Poster / Flyer Preview Image (optional — PNG, JPG, WebP)
+                </label>
+                {evPosterImageUrl && (
+                  <div className="mb-2 p-2.5 rounded bg-parchment-50 border border-parchment-200 space-y-2">
+                    <img
+                      src={evPosterImageUrl}
+                      alt="Uploaded coin show poster preview"
+                      className="max-h-40 rounded border border-parchment-200 object-contain bg-white"
+                    />
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="inline-flex items-center gap-1 text-ink-600 font-medium">
+                        <ImageIcon className="w-3.5 h-3.5 text-bronze-700" aria-hidden="true" />
+                        Preview image attached
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setEvPosterImageUrl('')}
+                        className="text-crimson-700 font-semibold hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <input
+                  id="ev-poster-img"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={uploadingEvAsset !== null}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleUploadEventAsset(file, 'image');
+                    e.target.value = '';
+                  }}
+                  className="block w-full text-sm text-ink-700 file:mr-3 file:py-2 file:px-4 file:rounded-md file:border-0 file:bg-navy-100 file:text-navy-900 file:font-semibold hover:file:bg-parchment-200 cursor-pointer"
+                />
+                {uploadingEvAsset === 'image' && (
+                  <p className="text-xs text-ink-600 mt-1">Uploading poster preview image…</p>
+                )}
+              </div>
+            </div>
+
             <div className="flex items-center gap-2.5">
               <input
                 id="ev-featured"
@@ -1671,6 +1910,20 @@ export default function AdminPortal() {
                     <p className="font-serif font-bold text-navy-900">{ev.title}</p>
                     <p className="text-xs font-semibold text-bronze-800 mt-0.5">{ev.date_label}</p>
                     <p className="text-xs text-ink-600 mt-0.5">{ev.venue_name}</p>
+                    {(ev.poster_url || ev.poster_image_url) && (
+                      <div className="flex flex-wrap gap-1.5 mt-1.5">
+                        {ev.poster_url && (
+                          <span className="text-[11px] font-bold uppercase tracking-wider bg-mint-100 text-mint-700 px-2 py-0.5 rounded">
+                            Poster PDF
+                          </span>
+                        )}
+                        {ev.poster_image_url && (
+                          <span className="text-[11px] font-bold uppercase tracking-wider bg-navy-100 text-navy-900 px-2 py-0.5 rounded">
+                            Poster Image
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -1973,6 +2226,21 @@ export default function AdminPortal() {
         </div>
       </section>
 
+      {/* PANEL 3b: INBOX */}
+      <section
+        id="admin-panel-inbox"
+        role="tabpanel"
+        aria-labelledby="admin-tab-inbox"
+        hidden={activeTab !== 'inbox'}
+      >
+        <InquiriesTab
+          inquiries={inquiries}
+          onNotify={notify}
+          onRefresh={refreshAllData}
+          onRequestDelete={requestDeleteInquiry}
+        />
+      </section>
+
       {/* PANEL 4: COLLECTOR RESOURCES */}
       <section
         id="admin-panel-resources"
@@ -2240,6 +2508,21 @@ export default function AdminPortal() {
             </ul>
           )}
         </div>
+      </section>
+
+      {/* PANEL 4b: SITE CONTENT & MEDIA */}
+      <section
+        id="admin-panel-content"
+        role="tabpanel"
+        aria-labelledby="admin-tab-content"
+        hidden={activeTab !== 'content'}
+      >
+        <SiteContentTab
+          details={clubDetails}
+          onChange={setClubDetails}
+          onNotify={notify}
+          onRefresh={refreshAllData}
+        />
       </section>
 
       {/* PANEL 5: EXECUTIVE BOARD */}

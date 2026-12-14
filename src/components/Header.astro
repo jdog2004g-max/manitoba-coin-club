@@ -23,7 +23,9 @@ const adminActive = isCurrentPage(currentPath, '/admin');
       class="inline-flex items-center gap-3 text-white no-underline group py-0.5"
       aria-label="Manitoba Coin Club — Home"
     >
-      <ClubCrest size={46} decorative={true} class="shrink-0 transition-transform duration-200 group-hover:scale-[1.03]" />
+      <span data-mcc-logo-slot="header" class="inline-flex shrink-0">
+        <ClubCrest size={46} decorative={true} class="shrink-0 transition-transform duration-200 group-hover:scale-[1.03]" />
+      </span>
       <span class="flex flex-col leading-tight">
         <span class="font-serif text-lg sm:text-xl font-bold tracking-tight text-white">
           Manitoba Coin Club
