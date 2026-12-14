@@ -918,7 +918,25 @@ export default function MembersPortal() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+              <p className="text-xs text-ink-600 leading-relaxed">
+                By creating an account, you agree to the MCC{' '}
+                <a
+                  href={withBase('/terms')}
+                  className="text-bronze-800 font-semibold underline underline-offset-4 hover:text-navy-900"
+                >
+                  Terms of Use
+                </a>{' '}
+                (including annual Jan 1 dues rollover and Community Bulletin Board rules) and{' '}
+                <a
+                  href={withBase('/privacy')}
+                  className="text-bronze-800 font-semibold underline underline-offset-4 hover:text-navy-900"
+                >
+                  Privacy Policy
+                </a>
+                .
+              </p>
+
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
                 <button
                   type="submit"
                   disabled={submitting}

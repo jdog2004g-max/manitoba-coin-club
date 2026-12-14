@@ -1,65 +1,257 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
 import { CLUB_INFO } from '@/data/clubData';
+import { withBase } from '@/lib/paths';
+
+const lastUpdated = 'December 14, 2026';
 ---
 
 <BaseLayout
   title="Privacy Policy"
-  description="Privacy Policy for Manitoba Coin Club Incorporated (MCC) regarding membership records, website usage, and personal information protection."
+  description="Privacy Policy for Manitoba Coin Club Incorporated (MCC) covering membership records, online member accounts, annual dues tracking, the Community Bulletin Board, and contact inquiries."
 >
   <section class="bg-navy-900 text-white py-10 sm:py-14 border-b-2 border-gold-400/40">
     <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
       <p class="text-xs font-bold uppercase tracking-[0.16em] text-gold-300">Club Policies</p>
-      <h1 class="font-serif text-3xl sm:text-4xl font-bold text-white mt-2">Privacy Policy</h1>
-      <p class="mt-2 text-sm text-navy-100/85">
-        {CLUB_INFO.legalName} ({CLUB_INFO.acronym})
+      <h1 class="font-serif text-3xl sm:text-5xl font-bold text-white mt-2">Privacy Policy</h1>
+      <p class="mt-3 text-sm sm:text-base text-navy-100/85">
+        {CLUB_INFO.legalName} ({CLUB_INFO.acronym}) · Last updated {lastUpdated}
       </p>
     </div>
   </section>
 
-  <article class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8 text-ink-700">
-    <section class="archival-card p-6 sm:p-8 space-y-4">
-      <h2 class="font-serif text-2xl font-bold text-navy-900">Our Commitment to Privacy</h2>
+  <article class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8 text-ink-700 leading-relaxed">
+    <!-- Quick Navigation -->
+    <nav
+      aria-label="Privacy Policy sections"
+      class="archival-card p-5 bg-parchment-100/70 flex flex-wrap items-center justify-between gap-4 text-sm"
+    >
+      <div class="flex flex-wrap gap-x-4 gap-y-2">
+        <a href="#commitment" class="text-navy-900 font-semibold hover:text-bronze-800 underline underline-offset-4">
+          1. Commitment
+        </a>
+        <a href="#collection" class="text-navy-900 font-semibold hover:text-bronze-800 underline underline-offset-4">
+          2. Information Collected
+        </a>
+        <a href="#sharing" class="text-navy-900 font-semibold hover:text-bronze-800 underline underline-offset-4">
+          3. Use &amp; Service Providers
+        </a>
+        <a href="#youth" class="text-navy-900 font-semibold hover:text-bronze-800 underline underline-offset-4">
+          4. Youth Members
+        </a>
+        <a href="#safeguards" class="text-navy-900 font-semibold hover:text-bronze-800 underline underline-offset-4">
+          5. Safeguards &amp; Retention
+        </a>
+        <a href="#rights" class="text-navy-900 font-semibold hover:text-bronze-800 underline underline-offset-4">
+          6. Access &amp; Contact
+        </a>
+      </div>
+      <a
+        href={withBase('/terms')}
+        class="text-xs font-bold uppercase tracking-wider text-bronze-800 hover:text-navy-900 underline underline-offset-4 shrink-0"
+      >
+        Read Terms of Use &rarr;
+      </a>
+    </nav>
+
+    <section id="commitment" class="archival-card p-6 sm:p-8 space-y-4 scroll-mt-24">
+      <h2 class="font-serif text-2xl font-bold text-navy-900">1. Our Commitment to Privacy</h2>
       <p>
-        Privacy of personal information is an important principle to the not-for-profit Manitoba
-        Coin Club, Incorporated (MCC). We collect and use personal information responsibly and only
-        to the extent necessary for providing membership services, distributing our{' '}
-        <em>{CLUB_INFO.newsletterName}</em> newsletter, and organizing club events. We do not sell
-        or rent personal information to other organizations, associations, or businesses.
+        Protecting the personal information of our members, prospective collectors, and website
+        visitors is a core principle of the not-for-profit{' '}
+        <strong>{CLUB_INFO.legalName} ({CLUB_INFO.acronym})</strong>, based in Winnipeg, Manitoba,
+        Canada. We collect, use, and safeguard personal information responsibly in alignment with
+        Canadian privacy principles (including the <em>Personal Information Protection and Electronic
+        Documents Act</em>, PIPEDA) and only to the extent needed to operate the club, deliver{' '}
+        <em>{CLUB_INFO.newsletterName}</em>, and host club activities.
       </p>
       <p>
-        MCC is a member of the Royal Canadian Numismatic Association (RCNA), Ontario Numismatic
-        Association (ONA), and American Numismatic Association (ANA), and may coordinate information
-        with affiliated associations only when working on joint educational events or conventions.
+        <strong>We never sell, rent, or trade</strong> member rosters, email addresses, or personal
+        information to advertisers, commercial dealers, or unrelated third parties.
       </p>
     </section>
 
-    <section class="archival-card p-6 sm:p-8 space-y-4">
-      <h2 class="font-serif text-2xl font-bold text-navy-900">Information We Collect &amp; Why</h2>
+    <section id="collection" class="archival-card p-6 sm:p-8 space-y-5 scroll-mt-24">
+      <h2 class="font-serif text-2xl font-bold text-navy-900">2. Information We Collect &amp; Why</h2>
       <p>
-        When you apply for or renew MCC membership, we collect details such as your name, mailing
-        address, email address, phone number, and numismatic collecting interests solely to:
+        Depending on how you interact with MCC and this website, we may collect the following
+        categories of information:
+      </p>
+
+      <div class="space-y-4">
+        <div class="border-l-2 border-gold-400 pl-4 space-y-1">
+          <h3 class="font-serif text-lg font-bold text-navy-900">
+            Membership Applications &amp; Annual Dues Records
+          </h3>
+          <p class="text-sm sm:text-base">
+            When you join or renew your membership (by form, at a monthly meeting, or by Interac
+            e-Transfer), we record details such as your full name, postal address, email address,
+            phone number, collecting interests, membership tier, annual dues paid-through year,
+            payment date, and payment method (e.g., e-Transfer, cash, or cheque).{' '}
+            <strong>MCC does not collect or store credit card numbers or banking credentials</strong>{' '}
+            on this website.
+          </p>
+        </div>
+
+        <div class="border-l-2 border-gold-400 pl-4 space-y-1">
+          <h3 class="font-serif text-lg font-bold text-navy-900">
+            Individual Members Area Accounts (<code>/members</code>)
+          </h3>
+          <p class="text-sm sm:text-base">
+            When you register an online member account, we collect your chosen username, display
+            name, optional contact email address, and password. Passwords are cryptographically
+            hashed by our authentication provider—club officers cannot view your plaintext password.
+            We also record account approval status, annual dues standing, and your last sign-in
+            timestamp to maintain portal security and manage annual January 1 renewals.
+          </p>
+        </div>
+
+        <div class="border-l-2 border-gold-400 pl-4 space-y-1">
+          <h3 class="font-serif text-lg font-bold text-navy-900">
+            Community Bulletin Board Submissions
+          </h3>
+          <p class="text-sm sm:text-base">
+            Approved members who submit a Looking For, For Sale/Trade, or Collector Story post
+            provide a headline, description, optional price, preferred contact instructions, and up
+            to three optional coin photographs. Approved posts and attached coin photos are visible
+            <strong>only to signed-in, approved MCC members and Executive Admins</strong> inside the
+            protected Members Area—never to the public internet.
+          </p>
+        </div>
+
+        <div class="border-l-2 border-gold-400 pl-4 space-y-1">
+          <h3 class="font-serif text-lg font-bold text-navy-900">
+            Website Contact &amp; Membership Inquiry Form (<code>/about#contact</code>)
+          </h3>
+          <p class="text-sm sm:text-base">
+            Messages sent through our built-in inquiry form collect your name, email address, topic,
+            subject, and message so volunteer Executive Board officers can review and reply to your
+            inquiry.
+          </p>
+        </div>
+
+        <div class="border-l-2 border-gold-400 pl-4 space-y-1">
+          <h3 class="font-serif text-lg font-bold text-navy-900">
+            Cookies, Local Storage &amp; Analytics
+          </h3>
+          <p class="text-sm sm:text-base">
+            This website uses strictly necessary browser storage only to keep signed-in members and
+            administrators authenticated across pages. We do <strong>not</strong> use third-party
+            advertising cookies, cross-site tracking pixels, or behavioral analytics profiling.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section id="sharing" class="archival-card p-6 sm:p-8 space-y-4 scroll-mt-24">
+      <h2 class="font-serif text-2xl font-bold text-navy-900">
+        3. How Information Is Used &amp; Trusted Service Providers
+      </h2>
+      <p>We use collected information strictly to:</p>
+      <ul class="list-disc pl-5 space-y-1.5">
+        <li>Verify club membership, track annual dues, and manage January 1 account renewals</li>
+        <li>Provide authorized access to <em>{CLUB_INFO.newsletterName}</em> PDFs, meeting minutes, and club lists</li>
+        <li>Moderate and display member-to-member Community Bulletin Board listings</li>
+        <li>Respond to visitor, membership, coin show, and dealer table inquiries</li>
+        <li>Fulfill applicable Manitoba non-profit governance and legal requirements</li>
+      </ul>
+      <p>
+        <strong>Affiliated Numismatic Associations:</strong> MCC is affiliated with the Royal
+        Canadian Numismatic Association (RCNA), Ontario Numismatic Association (ONA), and American
+        Numismatic Association (ANA). We only coordinate member information with affiliated
+        associations when necessary for joint educational events, conventions, or awards with member
+        awareness.
+      </p>
+      <p>
+        <strong>Website &amp; Cloud Infrastructure:</strong> To operate reliably and securely, this
+        website uses <strong>GitHub Pages</strong> (for static public web hosting) and{' '}
+        <strong>Supabase</strong> (for encrypted Postgres database storage, authentication, and
+        private file storage). Some cloud infrastructure is located outside Canada (including the
+        United States), where data is protected by encrypted transmission and access controls, and
+        may be subject to applicable laws of that jurisdiction.
+      </p>
+    </section>
+
+    <section id="youth" class="archival-card p-6 sm:p-8 space-y-4 scroll-mt-24">
+      <h2 class="font-serif text-2xl font-bold text-navy-900">4. Youth &amp; Junior Members</h2>
+      <p>
+        MCC welcomes youth collectors under age 18 with the involvement and consent of a parent or
+        legal guardian. All new online member accounts and Community Bulletin Board submissions
+        require Executive Board approval. A parent or legal guardian may contact the Executive at
+        any time to review, update, or request removal of a youth member’s online account or posts.
+      </p>
+    </section>
+
+    <section id="safeguards" class="archival-card p-6 sm:p-8 space-y-4 scroll-mt-24">
+      <h2 class="font-serif text-2xl font-bold text-navy-900">
+        5. Safeguarding, Access Controls &amp; Retention
+      </h2>
+      <p>
+        Paper membership forms are maintained under Executive supervision. Electronic records are
+        protected using HTTPS/TLS encryption in transit, database Row-Level Security (RLS) so
+        members cannot access other members’ private email addresses or administrative records, and
+        short-lived signed download links for private newsletters, club documents, and bulletin
+        board coin photos.
+      </p>
+      <p>
+        Approved Community Bulletin Board posts expire automatically after 14 days by default (or as
+        configured by an Executive Admin). Contact form inquiries and membership records are
+        retained only as long as reasonably required for club operations, accounting, and historical
+        non-profit governance, and deleted when no longer needed or upon valid member deletion
+        request.
+      </p>
+    </section>
+
+    <section id="rights" class="archival-card p-6 sm:p-8 space-y-4 scroll-mt-24">
+      <h2 class="font-serif text-2xl font-bold text-navy-900">
+        6. Your Privacy Rights &amp; Contacting the Club
+      </h2>
+      <p>
+        You may request access to, correction of, or deletion of your online member account,
+        bulletin board submissions, or inquiry messages at any time. To make a privacy request or
+        ask questions about this policy, please contact:
       </p>
       <ul class="list-disc pl-5 space-y-1.5">
-        <li>Confirm member identity and maintain an accurate membership roster</li>
-        <li>Deliver digital or postal newsletters and club event notices</li>
-        <li>Provide authorized access to the Members-Only area of this website</li>
-        <li>Meet applicable non-profit governance and legal requirements</li>
+        <li>
+          <strong>Club President:</strong>{' '}
+          <a
+            href={`mailto:${CLUB_INFO.emails.president}?subject=MCC%20Privacy%20Inquiry`}
+            class="text-bronze-800 font-semibold underline underline-offset-4"
+          >
+            {CLUB_INFO.emails.president}
+          </a>
+        </li>
+        <li>
+          <strong>Webmaster (Website &amp; Account Requests):</strong>{' '}
+          <a
+            href={`mailto:${CLUB_INFO.emails.webmaster}?subject=MCC%20Account%20Privacy%20Request`}
+            class="text-bronze-800 font-semibold underline underline-offset-4"
+          >
+            {CLUB_INFO.emails.webmaster}
+          </a>
+        </li>
+        <li>
+          <strong>Online Inquiry Form:</strong>{' '}
+          <a
+            href={withBase('/about#contact')}
+            class="text-bronze-800 font-semibold underline underline-offset-4"
+          >
+            About &amp; Contact Page
+          </a>
+        </li>
+        <li>
+          <strong>Postal Mail:</strong> {CLUB_INFO.postalAddress}
+        </li>
       </ul>
-    </section>
-
-    <section class="archival-card p-6 sm:p-8 space-y-4">
-      <h2 class="font-serif text-2xl font-bold text-navy-900">Safeguarding &amp; Access</h2>
-      <p>
-        Paper membership records are kept in a secured location under executive supervision, and
-        electronic records are protected through modern authentication and encrypted database access
-        controls. Members who wish to review or update the information on their membership form, or
-        raise a privacy question, may contact the Club President at{' '}
+      <p class="text-sm text-ink-600 pt-2 border-t border-parchment-200">
+        We may update this Privacy Policy as club operations or website features evolve. The “Last
+        updated” date at the top of this page reflects the most recent revision. Please also review
+        our{' '}
         <a
-          href={`mailto:${CLUB_INFO.emails.president}`}
+          href={withBase('/terms')}
           class="text-bronze-800 font-semibold underline underline-offset-4"
         >
-          {CLUB_INFO.emails.president}
+          Terms of Use
         </a>
         .
       </p>

@@ -1,0 +1,251 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import { CLUB_INFO } from '@/data/clubData';
+import { withBase } from '@/lib/paths';
+
+const lastUpdated = 'December 14, 2026';
+---
+
+<BaseLayout
+  title="Terms of Use"
+  description="Terms of Use for the Manitoba Coin Club Incorporated (MCC) website, Members Area, annual membership accounts, and moderated Community Bulletin Board."
+>
+  <section class="bg-navy-900 text-white py-10 sm:py-14 border-b-2 border-gold-400/40">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+      <p class="text-xs font-bold uppercase tracking-[0.16em] text-gold-300">Club Policies</p>
+      <h1 class="font-serif text-3xl sm:text-5xl font-bold text-white mt-2">Terms of Use</h1>
+      <p class="mt-3 text-sm sm:text-base text-navy-100/85">
+        {CLUB_INFO.legalName} ({CLUB_INFO.acronym}) · Last updated {lastUpdated}
+      </p>
+    </div>
+  </section>
+
+  <article class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8 text-ink-700 leading-relaxed">
+    <!-- Quick Navigation -->
+    <nav
+      aria-label="Terms of Use sections"
+      class="archival-card p-5 bg-parchment-100/70 flex flex-wrap items-center justify-between gap-4 text-sm"
+    >
+      <div class="flex flex-wrap gap-x-4 gap-y-2">
+        <a href="#acceptance" class="text-navy-900 font-semibold hover:text-bronze-800 underline underline-offset-4">
+          1. Acceptance
+        </a>
+        <a href="#educational" class="text-navy-900 font-semibold hover:text-bronze-800 underline underline-offset-4">
+          2. Educational Purpose
+        </a>
+        <a href="#accounts" class="text-navy-900 font-semibold hover:text-bronze-800 underline underline-offset-4">
+          3. Accounts &amp; Dues
+        </a>
+        <a href="#bulletin" class="text-navy-900 font-semibold hover:text-bronze-800 underline underline-offset-4">
+          4. Bulletin Board Rules
+        </a>
+        <a href="#content" class="text-navy-900 font-semibold hover:text-bronze-800 underline underline-offset-4">
+          5. Content &amp; Copyright
+        </a>
+        <a href="#conduct" class="text-navy-900 font-semibold hover:text-bronze-800 underline underline-offset-4">
+          6. Conduct &amp; Liability
+        </a>
+      </div>
+      <a
+        href={withBase('/privacy')}
+        class="text-xs font-bold uppercase tracking-wider text-bronze-800 hover:text-navy-900 underline underline-offset-4 shrink-0"
+      >
+        Read Privacy Policy &rarr;
+      </a>
+    </nav>
+
+    <section id="acceptance" class="archival-card p-6 sm:p-8 space-y-4 scroll-mt-24">
+      <h2 class="font-serif text-2xl font-bold text-navy-900">1. Acceptance of Terms</h2>
+      <p>
+        By accessing or using the website, Members Area, or Community Bulletin Board operated by{' '}
+        <strong>{CLUB_INFO.legalName} ({CLUB_INFO.acronym})</strong>, you agree to be bound by these
+        Terms of Use and our{' '}
+        <a
+          href={withBase('/privacy')}
+          class="text-bronze-800 font-semibold underline underline-offset-4"
+        >
+          Privacy Policy
+        </a>
+        . If you do not agree with these terms, please refrain from using the website or registering
+        a member account.
+      </p>
+    </section>
+
+    <section id="educational" class="archival-card p-6 sm:p-8 space-y-4 scroll-mt-24">
+      <h2 class="font-serif text-2xl font-bold text-navy-900">
+        2. Not-for-Profit Educational &amp; Hobby Purpose
+      </h2>
+      <p>
+        MCC is a volunteer-run, not-for-profit numismatic education and hobby club. Information on
+        this website—including starter guides, newsletter articles, meeting programs, external
+        resource links, and informal opinions shared at club meetings—is provided for{' '}
+        <strong>general educational and hobby enjoyment only</strong>.
+      </p>
+      <p>
+        Nothing on this website constitutes a formal certification, third-party grading opinion,
+        written insurance or estate appraisal, financial or investment advice, or legal/tax advice.
+        Collectors seeking binding valuations or authentication should consult an accredited
+        professional appraiser or recognized third-party grading service.
+      </p>
+    </section>
+
+    <section id="accounts" class="archival-card p-6 sm:p-8 space-y-4 scroll-mt-24">
+      <h2 class="font-serif text-2xl font-bold text-navy-900">
+        3. Member Accounts, Annual Dues &amp; January 1 Rollover
+      </h2>
+      <ul class="list-disc pl-5 space-y-2">
+        <li>
+          <strong>Individual Accounts &amp; Approval:</strong> Access to the protected{' '}
+          <a href={withBase('/members')} class="text-bronze-800 font-semibold underline underline-offset-4">
+            Members Area
+          </a>{' '}
+          is reserved for active MCC members. Each member selects an individual username and
+          password upon sign-up, and new accounts require Executive Board approval before member
+          resources are unlocked.
+        </li>
+        <li>
+          <strong>Account Security:</strong> You are responsible for keeping your password
+          confidential and for all activity performed under your account. Do not share your member
+          login credentials with non-members.
+        </li>
+        <li>
+          <strong>Annual Dues &amp; Automatic January 1 Suspension:</strong> Club memberships run by
+          calendar year. On <strong>January 1 at 12:00 AM Winnipeg Time (CST)</strong> each year,
+          accounts without current-year annual dues recorded (excluding Executive Administrators and
+          designated Dues-Exempt / Honorary / Life members) are automatically suspended until
+          renewal dues are received and recorded by the Treasurer or Executive Board.
+        </li>
+        <li>
+          <strong>Executive Discretion:</strong> The Executive Board reserves the right to approve,
+          suspend, or remove any online account for unpaid dues, inaccurate membership claims, or
+          conduct inconsistent with these Terms or club bylaws.
+        </li>
+      </ul>
+    </section>
+
+    <section id="bulletin" class="archival-card p-6 sm:p-8 space-y-4 border-l-4 border-l-bronze-600 scroll-mt-24">
+      <h2 class="font-serif text-2xl font-bold text-navy-900">
+        4. Community Bulletin Board Rules &amp; Buy/Sell Disclaimer
+      </h2>
+      <p>
+        Approved active members may use the members-only Community Bulletin Board to post coins or
+        banknotes they are looking for, pieces offered for sale or trade, and collecting stories.
+        Participation is subject to the following rules:
+      </p>
+      <ul class="list-disc pl-5 space-y-2">
+        <li>
+          <strong>Posting Quota &amp; Executive Moderation:</strong> Members may submit up to{' '}
+          <strong>3 posts per rolling 7-day period</strong>. Every member submission requires
+          Executive Admin approval before appearing on the board. Approved listings stay up for{' '}
+          <strong>14 days by default</strong>, or shorter/longer at Executive discretion. The
+          Executive may reject, shorten, expire, or remove any post at any time without obligation
+          to publish it.
+        </li>
+        <li>
+          <strong>Prohibited Items &amp; Honest Representation:</strong> Members must accurately
+          describe any coin, banknote, token, or numismatic item listed. Counterfeit, altered,
+          whizzed/deceptively doctored, or unmarked modern replica coins, stolen property, illegal
+          goods, and unsolicited commercial bulk advertising are strictly prohibited.
+        </li>
+        <li>
+          <strong>Member-to-Member Transactions Only (Disclaimer):</strong>{' '}
+          <strong>
+            Manitoba Coin Club, Incorporated is not a dealer, broker, auctioneer, escrow service, or
+            party to any buy, sell, or trade arrangement initiated through the Bulletin Board.
+          </strong>{' '}
+          MCC does not inspect, authenticate, grade, insure, or guarantee any item, price, or
+          statement posted by a member. All communications, inspections, payments, shipping, and
+          dispute resolution take place strictly between the participating members at their own
+          risk.
+        </li>
+      </ul>
+    </section>
+
+    <section id="content" class="archival-card p-6 sm:p-8 space-y-4 scroll-mt-24">
+      <h2 class="font-serif text-2xl font-bold text-navy-900">
+        5. Member Submissions &amp; Club Intellectual Property
+      </h2>
+      <p>
+        <strong>Your Posts &amp; Coin Photos:</strong> You retain ownership of original stories and
+        photographs you upload to the Community Bulletin Board. By submitting a post, you confirm
+        that you own the rights to the text and images (or have permission to share them) and grant
+        MCC a non-exclusive license to display them within the Members Area while your post remains
+        active.
+      </p>
+      <p>
+        <strong>Club Publications &amp; Assets:</strong> Monthly issues of{' '}
+        <em>{CLUB_INFO.newsletterName}</em>, meeting minutes, club library and auction lists,
+        official club emblems, and original website content are the intellectual property of{' '}
+        {CLUB_INFO.legalName} or their respective credited authors. Members may download issues for
+        personal, non-commercial hobby use only and may not publicly republish, resell, or
+        redistribute member-only PDFs or club files without written Executive permission.
+      </p>
+    </section>
+
+    <section id="conduct" class="archival-card p-6 sm:p-8 space-y-4 scroll-mt-24">
+      <h2 class="font-serif text-2xl font-bold text-navy-900">
+        6. Acceptable Use, External Links, Liability &amp; Governing Law
+      </h2>
+      <ul class="list-disc pl-5 space-y-2">
+        <li>
+          <strong>Respectful Fellowship:</strong> All interactions on this site—including inquiries
+          and bulletin posts—must reflect respectful, welcoming numismatic fellowship. Harassment,
+          impersonation, spam, malicious uploads, automated scraping, or attempts to bypass access
+          controls, posting limits, or storage security are strictly prohibited.
+        </li>
+        <li>
+          <strong>External Links:</strong> Our{' '}
+          <a href={withBase('/resources')} class="text-bronze-800 font-semibold underline underline-offset-4">
+            Collector Resources
+          </a>{' '}
+          directory links to external clubs, mints, educational references, grading services, and
+          dealers for collector convenience. MCC does not control or warrant the accuracy, policies,
+          or business practices of third-party websites.
+        </li>
+        <li>
+          <strong>Service Availability &amp; Limitation of Liability:</strong> This website is
+          maintained by club volunteers and provided on an “as is” and “as available” basis without
+          warranties of any kind. To the fullest extent permitted by law, {CLUB_INFO.legalName} and
+          its volunteer Executive Board officers shall not be liable for any direct, indirect,
+          incidental, or consequential damages resulting from use of this website, service
+          interruptions, bulletin board transactions, or third-party links.
+        </li>
+        <li>
+          <strong>Governing Law:</strong> These Terms of Use are governed by the laws of the{' '}
+          <strong>Province of Manitoba</strong> and the applicable federal laws of{' '}
+          <strong>Canada</strong>.
+        </li>
+      </ul>
+    </section>
+
+    <section class="archival-card p-6 sm:p-8 space-y-3 bg-parchment-100/70">
+      <h2 class="font-serif text-xl font-bold text-navy-900">Questions or Policy Updates</h2>
+      <p class="text-sm sm:text-base">
+        The Executive Board may update these Terms of Use periodically; continued use of the site
+        after updates are posted constitutes acceptance of the revised terms. If you have questions
+        about these Terms or wish to report a bulletin board listing, please contact{' '}
+        <a
+          href={`mailto:${CLUB_INFO.emails.president}?subject=MCC%20Terms%20of%20Use`}
+          class="text-bronze-800 font-semibold underline underline-offset-4"
+        >
+          {CLUB_INFO.emails.president}
+        </a>
+        ,{' '}
+        <a
+          href={`mailto:${CLUB_INFO.emails.webmaster}?subject=MCC%20Website%20Terms`}
+          class="text-bronze-800 font-semibold underline underline-offset-4"
+        >
+          {CLUB_INFO.emails.webmaster}
+        </a>
+        , or use our{' '}
+        <a
+          href={withBase('/about#contact')}
+          class="text-bronze-800 font-semibold underline underline-offset-4"
+        >
+          online contact form
+        </a>
+        .
+      </p>
+    </section>
+  </article>
+</BaseLayout>

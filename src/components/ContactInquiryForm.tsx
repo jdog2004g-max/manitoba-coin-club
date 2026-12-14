@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type SyntheticEvent } from 'react';
 import { CheckCircle2, Mail, Send } from 'lucide-react';
+import { withBase } from '@/lib/paths';
 import { getSupabaseClient, type InquiryType } from '@/lib/supabase';
 
 const TOPIC_OPTIONS: Array<{ value: InquiryType; label: string }> = [
@@ -288,7 +289,14 @@ export default function ContactInquiryForm() {
               {submitting ? 'Sending Message…' : 'Send Message'}
             </button>
             <p className="text-xs text-ink-600">
-              Prefer postal mail? Send correspondence to our Winnipeg P.O. Box listed above.
+              Handled in accordance with our{' '}
+              <a
+                href={withBase('/privacy')}
+                className="text-bronze-800 font-semibold underline underline-offset-4 hover:text-navy-900"
+              >
+                Privacy Policy
+              </a>
+              . Prefer postal mail? Send correspondence to our Winnipeg P.O. Box above.
             </p>
           </div>
         </form>

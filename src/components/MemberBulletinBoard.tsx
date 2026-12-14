@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { formatShortDate } from '@/lib/dates';
+import { withBase } from '@/lib/paths';
 import {
   BULLETIN_CATEGORY_LABELS,
   getSupabaseClient,
@@ -612,7 +613,14 @@ export default function MemberBulletinBoard({
               {submitting ? 'Submitting Post…' : 'Submit for Executive Approval'}
             </button>
             <p className="text-xs text-ink-600">
-              Buy/sell transactions are solely between club members; MCC does not broker sales.
+              Buy/sell transactions are solely between club members; MCC does not broker sales. See{' '}
+              <a
+                href={withBase('/terms#bulletin')}
+                className="text-bronze-800 font-semibold underline underline-offset-4 hover:text-navy-900"
+              >
+                Bulletin Board Terms of Use
+              </a>
+              .
             </p>
           </div>
         </form>
