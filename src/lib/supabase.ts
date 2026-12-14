@@ -158,6 +158,12 @@ export interface MemberProfile {
   status: MemberAccountStatus;
   approved_at: string | null;
   admin_notes: string | null;
+  dues_paid_through_year: number | null;
+  dues_tier: string | null;
+  dues_paid_at: string | null;
+  dues_payment_method: string | null;
+  dues_exempt: boolean;
+  auto_suspended_for_year: number | null;
   created_at: string;
 }
 
@@ -166,6 +172,30 @@ export interface ManagedMember extends MemberProfile {
   last_sign_in_at: string | null;
   posts_last_7_days: number;
   posts_total: number;
+}
+
+export interface DuesEnforcementRun {
+  id: number;
+  target_year: number;
+  suspended_count: number;
+  suspended_usernames: string[];
+  triggered_by: 'scheduled_jan1' | 'manual_admin';
+  triggered_by_user_id: string | null;
+  run_at: string;
+}
+
+export function getCurrentWinnipegYear(): number {
+  try {
+    const formatted = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Winnipeg',
+      year: 'numeric',
+    }).format(new Date());
+    const parsed = Number.parseInt(formatted, 10);
+    if (!Number.isNaN(parsed)) return parsed;
+  } catch {
+    // Fallback below
+  }
+  return new Date().getFullYear();
 }
 
 export type BulletinCategory = 'looking_for' | 'for_sale' | 'story';

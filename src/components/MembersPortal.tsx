@@ -25,6 +25,7 @@ import { formatBytes, formatMonthYear, formatShortDate, MONTH_NAMES } from '@/li
 import { withBase } from '@/lib/paths';
 import {
   getCurrentUserRole,
+  getCurrentWinnipegYear,
   getSupabaseClient,
   invokeEdgeFunction,
   isSupabaseConfigured,
@@ -504,6 +505,7 @@ export default function MembersPortal() {
   // Signed in, awaiting Executive approval or suspended
   if (userId && !isActiveMember) {
     const isPending = profile?.status === 'pending';
+    const autoSuspendedYear = !isPending ? (profile?.auto_suspended_for_year ?? null) : null;
     return (
       <section
         aria-labelledby="member-status-heading"
@@ -518,7 +520,11 @@ export default function MembersPortal() {
             <ShieldAlert className="w-5 h-5 text-crimson-700" aria-hidden="true" />
           )}
           <span className="text-xs font-bold uppercase tracking-[0.14em]">
-            {isPending ? 'Awaiting Executive Approval' : 'Account Inactive'}
+            {isPending
+              ? 'Awaiting Executive Approval'
+              : autoSuspendedYear
+                ? 'Annual Dues Renewal Required'
+                : 'Account Inactive'}
           </span>
         </div>
 
@@ -526,7 +532,9 @@ export default function MembersPortal() {
           <h2 id="member-status-heading" className="font-serif text-2xl sm:text-3xl font-bold text-navy-900">
             {isPending
               ? 'Your Member Account Is Pending Approval'
-              : 'Your Member Account Is Currently Inactive'}
+              : autoSuspendedYear
+                ? `${autoSuspendedYear} Membership Dues Required to Reactivate`
+                : 'Your Member Account Is Currently Inactive'}
           </h2>
           <p className="mt-2 text-sm sm:text-base text-ink-700 leading-relaxed">
             {isPending ? (
@@ -536,6 +544,24 @@ export default function MembersPortal() {
                 your club membership and activate your account shortly. Once approved, you’ll have
                 full access to <em>{CLUB_INFO.newsletterName}</em> PDFs, meeting minutes, and the
                 Community Bulletin Board.
+              </>
+            ) : autoSuspendedYear ? (
+              <>
+                Your account (<strong>@{profile?.username}</strong>) was automatically paused on
+                January 1, {autoSuspendedYear} because {autoSuspendedYear} annual membership dues
+                have not yet been recorded
+                {profile?.dues_paid_through_year
+                  ? ` (last recorded through ${profile.dues_paid_through_year})`
+                  : ''}
+                . Once you renew by e-Transfer to{' '}
+                <a
+                  href={`mailto:${CLUB_INFO.emails.treasurer}?subject=MCC%20${autoSuspendedYear}%20Dues%20Renewal%20(@${profile?.username ?? ''})`}
+                  className="text-bronze-800 font-semibold underline underline-offset-4"
+                >
+                  {CLUB_INFO.emails.treasurer}
+                </a>{' '}
+                or in person at a monthly meeting, the Executive will record your payment and
+                restore access immediately.
               </>
             ) : (
               <>
@@ -548,7 +574,7 @@ export default function MembersPortal() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3 pt-1">
-          {isPending && (
+          {(isPending || Boolean(autoSuspendedYear)) && (
             <button
               type="button"
               onClick={handleRefreshApprovalStatus}
@@ -556,8 +582,20 @@ export default function MembersPortal() {
               className="inline-flex items-center gap-2 min-h-[44px] px-5 py-2 rounded-md bg-navy-900 text-white text-sm font-bold hover:bg-navy-800 disabled:opacity-60 cursor-pointer"
             >
               <RefreshCw className={`w-4 h-4 ${refreshingStatus ? 'animate-spin' : ''}`} aria-hidden="true" />
-              {refreshingStatus ? 'Checking…' : 'Check Approval Status'}
+              {refreshingStatus
+                ? 'Checking…'
+                : isPending
+                  ? 'Check Approval Status'
+                  : 'Check Reactivation Status'}
             </button>
+          )}
+          {autoSuspendedYear && (
+            <a
+              href={withBase('/membership')}
+              className="inline-flex items-center min-h-[44px] px-4 py-2 rounded-md bg-gold-400 text-navy-950 text-sm font-bold no-underline hover:bg-gold-300"
+            >
+              View Dues &amp; Renewal Info
+            </a>
           )}
           <button
             type="button"
@@ -955,6 +993,11 @@ export default function MembersPortal() {
   }
 
   // Authenticated & Active Members Portal
+  const currentWinnipegYear = getCurrentWinnipegYear();
+  const isExemptDues = role === 'admin' || Boolean(profile?.dues_exempt);
+  const paidYear = profile?.dues_paid_through_year ?? null;
+  const isPaidCurrentYear = isExemptDues || (paidYear !== null && paidYear >= currentWinnipegYear);
+
   return (
     <div className="space-y-8">
       {/* Status bar */}
@@ -962,12 +1005,33 @@ export default function MembersPortal() {
         <div className="flex items-center gap-3">
           <ShieldCheck className="w-5 h-5 text-mint-700 shrink-0" aria-hidden="true" />
           <div className="text-sm">
-            <p className="font-bold text-navy-900">
-              Signed in as {profile?.display_name ?? (role === 'admin' ? 'Executive Administrator' : 'MCC Club Member')}
-              {profile?.username ? ` (@${profile.username})` : ''}
-            </p>
-            <p className="text-xs text-ink-600">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-bold text-navy-900">
+                Signed in as {profile?.display_name ?? (role === 'admin' ? 'Executive Administrator' : 'MCC Club Member')}
+                {profile?.username ? ` (@${profile.username})` : ''}
+              </p>
+              {role !== 'admin' && (
+                isExemptDues ? (
+                  <span className="text-[11px] font-bold uppercase tracking-wider bg-navy-100 text-navy-900 px-2 py-0.5 rounded-full">
+                    Dues Exempt
+                  </span>
+                ) : isPaidCurrentYear ? (
+                  <span className="text-[11px] font-bold uppercase tracking-wider bg-mint-100 text-mint-700 px-2 py-0.5 rounded-full tabular-nums">
+                    Dues Paid Through {paidYear}
+                  </span>
+                ) : (
+                  <a
+                    href={withBase('/membership')}
+                    className="text-[11px] font-bold uppercase tracking-wider bg-crimson-100 text-crimson-700 px-2 py-0.5 rounded-full no-underline hover:underline"
+                  >
+                    {currentWinnipegYear} Dues Unpaid — Renew
+                  </a>
+                )
+              )}
+            </div>
+            <p className="text-xs text-ink-600 mt-0.5">
               {role === 'admin' ? 'Executive Administrator' : 'Approved MCC Member'}
+              {profile?.dues_tier ? ` · ${profile.dues_tier}` : ''}
               {signedInEmail ? ` · ${signedInEmail}` : ''}
             </p>
           </div>

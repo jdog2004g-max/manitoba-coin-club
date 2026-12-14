@@ -24,6 +24,25 @@ function normalizeUsername(raw: string): string {
   return raw.trim().replace(/^@+/, "").toLowerCase();
 }
 
+function getWinnipegYear(): number {
+  const formatted = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Winnipeg",
+    year: "numeric",
+  }).format(new Date());
+  const parsed = Number.parseInt(formatted, 10);
+  return Number.isNaN(parsed) ? new Date().getUTCFullYear() : parsed;
+}
+
+function parseOptionalYear(raw: unknown): { provided: boolean; value: number | null; valid: boolean } {
+  if (raw === undefined) return { provided: false, value: null, valid: true };
+  if (raw === null || raw === "") return { provided: true, value: null, valid: true };
+  const num = typeof raw === "number" ? raw : Number.parseInt(String(raw), 10);
+  if (!Number.isInteger(num) || num < 1954 || num > 2150) {
+    return { provided: true, value: null, valid: false };
+  }
+  return { provided: true, value: num, valid: true };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -51,7 +70,6 @@ Deno.serve(async (req: Request) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    // 1. Verify caller identity & admin role
     const {
       data: { user: caller },
       error: userError,
@@ -73,20 +91,24 @@ Deno.serve(async (req: Request) => {
 
     const payload = await req.json().catch(() => null);
     const action = typeof payload?.action === "string" ? payload.action : "";
+    const currentWinnipegYear = getWinnipegYear();
 
     // =========================================================================
-    // LIST ALL MEMBER ACCOUNTS
+    // LIST ALL MEMBER ACCOUNTS + RECENT DUES ENFORCEMENT RUNS
     // =========================================================================
     if (action === "list") {
-      const [profilesRes, rolesRes, postsRes, authListRes] = await Promise.all([
+      const [profilesRes, rolesRes, postsRes, runsRes, authListRes] = await Promise.all([
         supabaseAdmin
           .from("member_profiles")
           .select("*")
           .order("created_at", { ascending: false }),
         supabaseAdmin.from("user_roles").select("user_id, role"),
+        supabaseAdmin.from("bulletin_posts").select("author_id, created_at"),
         supabaseAdmin
-          .from("bulletin_posts")
-          .select("author_id, created_at"),
+          .from("dues_enforcement_runs")
+          .select("*")
+          .order("run_at", { ascending: false })
+          .limit(5),
         supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
       ]);
 
@@ -129,6 +151,12 @@ Deno.serve(async (req: Request) => {
           role: (roleMap.get(mp.user_id) ?? "member") as "member" | "admin",
           approved_at: mp.approved_at,
           admin_notes: mp.admin_notes,
+          dues_paid_through_year: mp.dues_paid_through_year ?? null,
+          dues_tier: mp.dues_tier ?? null,
+          dues_paid_at: mp.dues_paid_at ?? null,
+          dues_payment_method: mp.dues_payment_method ?? null,
+          dues_exempt: Boolean(mp.dues_exempt),
+          auto_suspended_for_year: mp.auto_suspended_for_year ?? null,
           created_at: mp.created_at,
           last_sign_in_at: authInfo?.last_sign_in_at ?? null,
           posts_last_7_days: weeklyPostsMap.get(mp.user_id) ?? 0,
@@ -136,7 +164,6 @@ Deno.serve(async (req: Request) => {
         };
       });
 
-      // Sort pending first, then active, then suspended; newest first within each group
       const statusRank: Record<string, number> = { pending: 0, active: 1, suspended: 2 };
       members.sort((a, b) => {
         const diff = (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9);
@@ -144,11 +171,18 @@ Deno.serve(async (req: Request) => {
         return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
       });
 
-      return jsonResponse({ members }, 200);
+      return jsonResponse(
+        {
+          members,
+          currentWinnipegYear,
+          enforcementRuns: runsRes.error ? [] : (runsRes.data ?? []),
+        },
+        200
+      );
     }
 
     // =========================================================================
-    // CREATE MEMBER ACCOUNT DIRECTLY
+    // CREATE MEMBER ACCOUNT DIRECTLY (WITH OPTIONAL DUES RECORD)
     // =========================================================================
     if (action === "create") {
       const username =
@@ -165,6 +199,18 @@ Deno.serve(async (req: Request) => {
           : "active";
       const adminNotes =
         typeof payload?.adminNotes === "string" ? payload.adminNotes.trim() : "";
+
+      const parsedPaidYear = parseOptionalYear(payload?.duesPaidThroughYear);
+      if (!parsedPaidYear.valid) {
+        return jsonResponse({ error: "Dues paid-through year must be between 1954 and 2150." }, 400);
+      }
+      const duesTier = typeof payload?.duesTier === "string" ? payload.duesTier.trim().slice(0, 40) : "";
+      const duesPaymentMethod =
+        typeof payload?.duesPaymentMethod === "string"
+          ? payload.duesPaymentMethod.trim().slice(0, 60)
+          : "";
+      const duesExempt =
+        typeof payload?.duesExempt === "boolean" ? payload.duesExempt : role === "admin";
 
       if (!USERNAME_RE.test(username)) {
         return jsonResponse(
@@ -230,6 +276,12 @@ Deno.serve(async (req: Request) => {
         approved_at: status === "active" ? new Date().toISOString() : null,
         approved_by: status === "active" ? caller.id : null,
         admin_notes: adminNotes || null,
+        dues_paid_through_year: parsedPaidYear.value,
+        dues_tier: duesTier || null,
+        dues_payment_method: duesPaymentMethod || null,
+        dues_paid_at: parsedPaidYear.value ? new Date().toISOString() : null,
+        dues_exempt: duesExempt,
+        auto_suspended_for_year: null,
       });
 
       if (profileErr) {
@@ -241,7 +293,148 @@ Deno.serve(async (req: Request) => {
     }
 
     // =========================================================================
-    // UPDATE MEMBER ACCOUNT (Approve / Suspend / Edit Details / Change Role)
+    // RECORD DUES PAYMENT (ONE-CLICK TREASURER ACTION)
+    // =========================================================================
+    if (action === "record_payment") {
+      const targetUserId = typeof payload?.userId === "string" ? payload.userId.trim() : "";
+      if (!targetUserId) {
+        return jsonResponse({ error: "Missing userId." }, 400);
+      }
+
+      const parsedPaidYear = parseOptionalYear(payload?.paidThroughYear);
+      if (!parsedPaidYear.valid || parsedPaidYear.value === null) {
+        return jsonResponse(
+          { error: "Please select a valid paid-through year (e.g., 2026 or 2027)." },
+          400
+        );
+      }
+
+      const { data: existingProfile, error: lookupErr } = await supabaseAdmin
+        .from("member_profiles")
+        .select("*")
+        .eq("user_id", targetUserId)
+        .maybeSingle();
+
+      if (lookupErr || !existingProfile) {
+        return jsonResponse({ error: "Member account not found." }, 404);
+      }
+
+      const duesTier =
+        typeof payload?.tier === "string"
+          ? payload.tier.trim().slice(0, 40) || null
+          : existingProfile.dues_tier;
+      const paymentMethod =
+        typeof payload?.paymentMethod === "string"
+          ? payload.paymentMethod.trim().slice(0, 60) || null
+          : existingProfile.dues_payment_method;
+      const activateAccount = payload?.activateAccount !== false;
+
+      const becomingActive = activateAccount && existingProfile.status !== "active";
+
+      const { error: updateErr } = await supabaseAdmin
+        .from("member_profiles")
+        .update({
+          dues_paid_through_year: parsedPaidYear.value,
+          dues_tier: duesTier,
+          dues_payment_method: paymentMethod,
+          dues_paid_at: new Date().toISOString(),
+          auto_suspended_for_year: null,
+          status: activateAccount ? "active" : existingProfile.status,
+          approved_at: becomingActive
+            ? existingProfile.approved_at ?? new Date().toISOString()
+            : existingProfile.approved_at,
+          approved_by: becomingActive
+            ? existingProfile.approved_by ?? caller.id
+            : existingProfile.approved_by,
+        })
+        .eq("user_id", targetUserId);
+
+      if (updateErr) {
+        return jsonResponse({ error: updateErr.message }, 500);
+      }
+
+      return jsonResponse(
+        {
+          success: true,
+          paidThroughYear: parsedPaidYear.value,
+          activated: becomingActive,
+        },
+        200
+      );
+    }
+
+    // =========================================================================
+    // RUN ANNUAL UNPAID SUSPENSION CHECK (MANUAL ADMIN TRIGGER OR AUDIT)
+    // =========================================================================
+    if (action === "run_dues_suspension") {
+      const parsedTarget = parseOptionalYear(payload?.targetYear);
+      if (!parsedTarget.valid) {
+        return jsonResponse({ error: "Target year must be a valid calendar year." }, 400);
+      }
+      const targetYear = parsedTarget.value ?? currentWinnipegYear;
+
+      const [rolesRes, activeMembersRes] = await Promise.all([
+        supabaseAdmin.from("user_roles").select("user_id").eq("role", "admin"),
+        supabaseAdmin
+          .from("member_profiles")
+          .select("user_id, username, dues_paid_through_year, dues_exempt")
+          .eq("status", "active")
+          .eq("dues_exempt", false),
+      ]);
+
+      if (rolesRes.error || activeMembersRes.error) {
+        return jsonResponse(
+          { error: rolesRes.error?.message || activeMembersRes.error?.message || "Query failed." },
+          500
+        );
+      }
+
+      const adminIds = new Set((rolesRes.data ?? []).map((r) => r.user_id));
+      const toSuspend = (activeMembersRes.data ?? []).filter(
+        (m) => !adminIds.has(m.user_id) && (m.dues_paid_through_year ?? 0) < targetYear
+      );
+
+      const suspendedIds = toSuspend.map((m) => m.user_id);
+      const suspendedUsernames = toSuspend.map((m) => m.username).sort();
+
+      if (suspendedIds.length > 0) {
+        const { error: suspErr } = await supabaseAdmin
+          .from("member_profiles")
+          .update({
+            status: "suspended",
+            auto_suspended_for_year: targetYear,
+          })
+          .in("user_id", suspendedIds);
+
+        if (suspErr) {
+          return jsonResponse({ error: suspErr.message }, 500);
+        }
+      }
+
+      const runAt = new Date().toISOString();
+      await supabaseAdmin.from("dues_enforcement_runs").insert({
+        target_year: targetYear,
+        suspended_count: suspendedUsernames.length,
+        suspended_usernames: suspendedUsernames,
+        triggered_by: "manual_admin",
+        triggered_by_user_id: caller.id,
+        run_at: runAt,
+      });
+
+      return jsonResponse(
+        {
+          success: true,
+          targetYear,
+          suspendedCount: suspendedUsernames.length,
+          suspendedUsernames,
+          runAt,
+        },
+        200
+      );
+    }
+
+    // =========================================================================
+    // UPDATE MEMBER ACCOUNT (APPROVE / SUSPEND / EDIT DETAILS / DUES / ROLE)
     // =========================================================================
     if (action === "update") {
       const targetUserId = typeof payload?.userId === "string" ? payload.userId.trim() : "";
@@ -331,7 +524,41 @@ Deno.serve(async (req: Request) => {
           ? payload.adminNotes.trim() || null
           : existingProfile.admin_notes;
 
+      const parsedPaidYear = parseOptionalYear(payload?.duesPaidThroughYear);
+      if (!parsedPaidYear.valid) {
+        return jsonResponse({ error: "Dues paid-through year must be between 1954 and 2150." }, 400);
+      }
+
+      const nextPaidYear = parsedPaidYear.provided
+        ? parsedPaidYear.value
+        : existingProfile.dues_paid_through_year;
+      const nextDuesTier =
+        typeof payload?.duesTier === "string"
+          ? payload.duesTier.trim().slice(0, 40) || null
+          : existingProfile.dues_tier;
+      const nextPaymentMethod =
+        typeof payload?.duesPaymentMethod === "string"
+          ? payload.duesPaymentMethod.trim().slice(0, 60) || null
+          : existingProfile.dues_payment_method;
+      const nextDuesExempt =
+        typeof payload?.duesExempt === "boolean"
+          ? payload.duesExempt
+          : Boolean(existingProfile.dues_exempt);
+
+      let nextDuesPaidAt = existingProfile.dues_paid_at;
+      if (parsedPaidYear.provided) {
+        if (nextPaidYear === null) {
+          nextDuesPaidAt = null;
+        } else if (nextPaidYear !== existingProfile.dues_paid_through_year || !existingProfile.dues_paid_at) {
+          nextDuesPaidAt = new Date().toISOString();
+        }
+      }
+
       const becomingActive = nextStatus === "active" && existingProfile.status !== "active";
+      const nextAutoSuspendedYear =
+        nextStatus === "active"
+          ? null
+          : existingProfile.auto_suspended_for_year;
 
       const { error: updateErr } = await supabaseAdmin
         .from("member_profiles")
@@ -341,8 +568,18 @@ Deno.serve(async (req: Request) => {
           contact_email: nextContactEmail,
           status: nextStatus,
           admin_notes: nextAdminNotes,
-          approved_at: becomingActive ? new Date().toISOString() : existingProfile.approved_at,
-          approved_by: becomingActive ? caller.id : existingProfile.approved_by,
+          dues_paid_through_year: nextPaidYear,
+          dues_tier: nextDuesTier,
+          dues_payment_method: nextPaymentMethod,
+          dues_paid_at: nextDuesPaidAt,
+          dues_exempt: nextDuesExempt,
+          auto_suspended_for_year: nextAutoSuspendedYear,
+          approved_at: becomingActive
+            ? existingProfile.approved_at ?? new Date().toISOString()
+            : existingProfile.approved_at,
+          approved_by: becomingActive
+            ? existingProfile.approved_by ?? caller.id
+            : existingProfile.approved_by,
         })
         .eq("user_id", targetUserId);
 
@@ -369,7 +606,6 @@ Deno.serve(async (req: Request) => {
           .eq("user_id", targetUserId);
       }
 
-      // Keep auth metadata & bulletin post author labels in sync
       await supabaseAdmin.auth.admin.updateUserById(targetUserId, {
         user_metadata: { username: nextUsername, display_name: nextDisplayName },
       });
@@ -416,7 +652,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // =========================================================================
-    // DELETE MEMBER ACCOUNT (Cleans up bulletin photos + cascades DB rows)
+    // DELETE MEMBER ACCOUNT
     // =========================================================================
     if (action === "delete") {
       const targetUserId = typeof payload?.userId === "string" ? payload.userId.trim() : "";
@@ -427,7 +663,6 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: "You cannot delete your own administrator account." }, 400);
       }
 
-      // Clean up any bulletin board photos uploaded by this member
       const { data: userPosts } = await supabaseAdmin
         .from("bulletin_posts")
         .select("photo_paths")

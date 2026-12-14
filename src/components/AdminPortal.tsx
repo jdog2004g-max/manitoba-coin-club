@@ -32,6 +32,7 @@ import { formatBytes, formatLongDate, formatMonthYear, MONTH_NAMES } from '@/lib
 import { withBase } from '@/lib/paths';
 import {
   getCurrentUserRole,
+  getCurrentWinnipegYear,
   getSupabaseClient,
   invokeEdgeFunction,
   isSafeResourceUrl,
@@ -43,6 +44,7 @@ import {
   type BulletinPost,
   type ClubDetailsSettings,
   type ClubEvent,
+  type DuesEnforcementRun,
   type Inquiry,
   type ManagedMember,
   type Meeting,
@@ -107,6 +109,10 @@ export default function AdminPortal() {
   const [resources, setResources] = useState<ResourceItem[]>([]);
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [members, setMembers] = useState<ManagedMember[]>([]);
+  const [enforcementRuns, setEnforcementRuns] = useState<DuesEnforcementRun[]>([]);
+  const [currentWinnipegYear, setCurrentWinnipegYear] = useState<number>(() =>
+    getCurrentWinnipegYear()
+  );
   const [bulletinPosts, setBulletinPosts] = useState<BulletinPost[]>([]);
   const [clubDetails, setClubDetails] = useState<ClubDetailsSettings>(DEFAULT_CLUB_DETAILS);
   const [boardMembers, setBoardMembers] = useState<BoardMember[]>(DEFAULT_BOARD_MEMBERS);
@@ -237,7 +243,11 @@ export default function AdminPortal() {
         .order('name', { ascending: true }),
       supabase.from('inquiries').select('*').order('created_at', { ascending: false }),
       supabase.from('bulletin_posts').select('*').order('created_at', { ascending: false }),
-      invokeEdgeFunction<{ members?: ManagedMember[] }>(supabase, 'manage-members', {
+      invokeEdgeFunction<{
+        members?: ManagedMember[];
+        currentWinnipegYear?: number;
+        enforcementRuns?: DuesEnforcementRun[];
+      }>(supabase, 'manage-members', {
         action: 'list',
       }),
       supabase.from('site_settings').select('value').eq('key', 'board_members').maybeSingle(),
@@ -252,8 +262,16 @@ export default function AdminPortal() {
     if (!resRes.error) setResources((resRes.data as ResourceItem[]) ?? []);
     if (!inqRes.error) setInquiries((inqRes.data as Inquiry[]) ?? []);
     if (!bulletinRes.error) setBulletinPosts((bulletinRes.data as BulletinPost[]) ?? []);
-    if (!membersRes.error && Array.isArray(membersRes.data?.members)) {
-      setMembers(membersRes.data.members);
+    if (!membersRes.error && membersRes.data) {
+      if (Array.isArray(membersRes.data.members)) {
+        setMembers(membersRes.data.members);
+      }
+      if (typeof membersRes.data.currentWinnipegYear === 'number') {
+        setCurrentWinnipegYear(membersRes.data.currentWinnipegYear);
+      }
+      if (Array.isArray(membersRes.data.enforcementRuns)) {
+        setEnforcementRuns(membersRes.data.enforcementRuns);
+      }
     }
     if (!boardRes.error && Array.isArray(boardRes.data?.value)) {
       setBoardMembers(boardRes.data.value as BoardMember[]);
@@ -1517,7 +1535,9 @@ export default function AdminPortal() {
       >
         <MembersTab
           currentAdminId={userId}
+          currentWinnipegYear={currentWinnipegYear}
           members={members}
+          enforcementRuns={enforcementRuns}
           onNotify={notify}
           onRefresh={refreshAllData}
           onRequestDelete={requestDeleteMember}
