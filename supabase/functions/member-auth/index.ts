@@ -38,6 +38,77 @@ function normalizeUsername(raw: string): string {
   return raw.trim().replace(/^@+/, "").toLowerCase();
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function notifyAdminNewSignup(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  username: string,
+  displayName: string,
+  contactEmail: string
+) {
+  try {
+    const { data: settings } = await supabaseAdmin
+      .from("email_alert_settings")
+      .select("admin_alert_email, notify_admin_on_signup")
+      .eq("id", 1)
+      .maybeSingle();
+
+    if (!settings?.notify_admin_on_signup || !EMAIL_RE.test(settings.admin_alert_email ?? "")) {
+      return;
+    }
+
+    const to = settings.admin_alert_email;
+    const subject = `[MCC Member Sign-Up Pending] ${displayName} (@${username})`;
+    const apiKey = Deno.env.get("RESEND_API_KEY")?.trim() || "";
+    const fromEmail =
+      Deno.env.get("MCC_FROM_EMAIL")?.trim() || "Manitoba Coin Club <onboarding@resend.dev>";
+
+    if (!apiKey) {
+      await supabaseAdmin.from("email_notifications_log").insert({
+        event_type: "new_member_signup",
+        recipient_email: to,
+        subject,
+        status: "queued_no_provider",
+        error_message: "RESEND_API_KEY secret is not configured yet in Supabase Edge Function secrets.",
+      });
+      return;
+    }
+
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [to],
+        subject,
+        html: `<h2>New Member Account Pending Approval</h2><p><strong>Name:</strong> ${escapeHtml(displayName)}</p><p><strong>Username:</strong> @${escapeHtml(username)}</p><p><strong>Email:</strong> ${escapeHtml(contactEmail || "Not provided")}</p><p>Sign in to the Executive Admin Portal → Members to verify dues and approve this account.</p>`,
+        text: `New Member Account Pending Approval\nName: ${displayName}\nUsername: @${username}\nEmail: ${contactEmail || "Not provided"}`,
+      }),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
+    await supabaseAdmin.from("email_notifications_log").insert({
+      event_type: "new_member_signup",
+      recipient_email: to,
+      subject,
+      status: res.ok ? "sent" : "failed",
+      provider_message_id: res.ok ? (data?.id ?? null) : null,
+      error_message: res.ok ? null : (data?.message || `HTTP ${res.status}`),
+    });
+  } catch {
+    // Non-blocking alert failure
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -71,7 +142,6 @@ Deno.serve(async (req: Request) => {
     // SIGN UP (Creates individual member account with status = 'pending')
     // =========================================================================
     if (action === "signup") {
-      // Anti-spam honeypot & minimum interaction check
       const honeypot = typeof payload?.website === "string" ? payload.website.trim() : "";
       const elapsedMs = typeof payload?.elapsedMs === "number" ? payload.elapsedMs : 5000;
       if (honeypot.length > 0 || elapsedMs < 1500) {
@@ -124,7 +194,6 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      // Check username availability
       const { data: existingUsername } = await supabaseAdmin
         .from("member_profiles")
         .select("user_id")
@@ -138,7 +207,6 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      // Generate a collision-free internal auth email so member usernames & contact emails can change freely
       const uniqueSuffix = crypto.randomUUID().slice(0, 8);
       const internalAuthEmail = `u.${username}.${uniqueSuffix}@members.manitobacoinclub.org`;
 
@@ -188,7 +256,9 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: dupMsg }, profileErr.code === "23505" ? 409 : 500);
       }
 
-      // Sign in so the member sees their pending approval status screen right away
+      // Send/log admin alert for the new signup
+      await notifyAdminNewSignup(supabaseAdmin, username, displayName, contactEmail);
+
       const { data: signInData } = await supabaseAnon.auth.signInWithPassword({
         email: internalAuthEmail,
         password,
@@ -244,7 +314,6 @@ Deno.serve(async (req: Request) => {
           profileStatus = profileByEmail.status;
           resolvedUsername = profileByEmail.username;
         } else {
-          // Fallback to direct Supabase Auth email (e.g., Executive Admin email)
           resolvedAuthEmail = lowerEmail;
         }
       } else {
@@ -287,6 +356,139 @@ Deno.serve(async (req: Request) => {
             access_token: authData.session.access_token,
             refresh_token: authData.session.refresh_token,
           },
+        },
+        200
+      );
+    }
+
+    // =========================================================================
+    // SELF-SERVICE: UPDATE MY PROFILE (Display Name & Contact Email)
+    // =========================================================================
+    if (action === "update_my_profile") {
+      const authHeader = req.headers.get("Authorization");
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return jsonResponse({ error: "Authentication required." }, 401);
+      }
+      const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+      const {
+        data: { user: caller },
+        error: userError,
+      } = await supabaseAdmin.auth.getUser(token);
+
+      if (userError || !caller) {
+        return jsonResponse({ error: "Invalid or expired session." }, 401);
+      }
+
+      const displayName =
+        typeof payload?.displayName === "string" ? payload.displayName.trim() : "";
+      const contactEmail =
+        typeof payload?.contactEmail === "string" ? payload.contactEmail.trim().toLowerCase() : "";
+
+      if (displayName.length < 2 || displayName.length > 80) {
+        return jsonResponse({ error: "Display name must be 2–80 characters." }, 400);
+      }
+      if (contactEmail && !EMAIL_RE.test(contactEmail)) {
+        return jsonResponse({ error: "Please enter a valid email address (or leave it blank)." }, 400);
+      }
+
+      const { error: updateErr } = await supabaseAdmin
+        .from("member_profiles")
+        .update({
+          display_name: displayName,
+          contact_email: contactEmail || null,
+        })
+        .eq("user_id", caller.id);
+
+      if (updateErr) {
+        return jsonResponse({ error: updateErr.message }, 500);
+      }
+
+      await Promise.all([
+        supabaseAdmin
+          .from("user_roles")
+          .update({ display_name: displayName })
+          .eq("user_id", caller.id),
+        supabaseAdmin.auth.admin.updateUserById(caller.id, {
+          user_metadata: {
+            ...(caller.user_metadata ?? {}),
+            display_name: displayName,
+          },
+        }),
+        supabaseAdmin
+          .from("bulletin_posts")
+          .update({ author_display_name: displayName })
+          .eq("author_id", caller.id),
+        supabaseAdmin
+          .from("library_requests")
+          .update({ requester_display_name: displayName })
+          .eq("requester_id", caller.id),
+      ]);
+
+      return jsonResponse({ success: true, displayName, contactEmail: contactEmail || null }, 200);
+    }
+
+    // =========================================================================
+    // SELF-SERVICE: CHANGE MY PASSWORD (Verifies Current Password First)
+    // =========================================================================
+    if (action === "change_my_password") {
+      const authHeader = req.headers.get("Authorization");
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return jsonResponse({ error: "Authentication required." }, 401);
+      }
+      const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+      const {
+        data: { user: caller },
+        error: userError,
+      } = await supabaseAdmin.auth.getUser(token);
+
+      if (userError || !caller || !caller.email) {
+        return jsonResponse({ error: "Invalid or expired session." }, 401);
+      }
+
+      const currentPassword =
+        typeof payload?.currentPassword === "string" ? payload.currentPassword : "";
+      const newPassword = typeof payload?.newPassword === "string" ? payload.newPassword : "";
+
+      if (!currentPassword) {
+        return jsonResponse({ error: "Please enter your current password." }, 400);
+      }
+      if (newPassword.length < 8 || newPassword.length > 128) {
+        return jsonResponse({ error: "New password must be between 8 and 128 characters." }, 400);
+      }
+
+      // Verify current password first
+      const { error: verifyErr } = await supabaseAnon.auth.signInWithPassword({
+        email: caller.email,
+        password: currentPassword,
+      });
+
+      if (verifyErr) {
+        return jsonResponse({ error: "Current password is incorrect." }, 401);
+      }
+
+      const { error: pwErr } = await supabaseAdmin.auth.admin.updateUserById(caller.id, {
+        password: newPassword,
+      });
+
+      if (pwErr) {
+        return jsonResponse({ error: pwErr.message }, 500);
+      }
+
+      // Issue a fresh session so the member stays seamlessly signed in after password rotation
+      const { data: freshSignIn } = await supabaseAnon.auth.signInWithPassword({
+        email: caller.email,
+        password: newPassword,
+      });
+
+      return jsonResponse(
+        {
+          success: true,
+          session: freshSignIn.session
+            ? {
+                access_token: freshSignIn.session.access_token,
+                refresh_token: freshSignIn.session.refresh_token,
+              }
+            : null,
         },
         200
       );

@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Calendar, Clock, Download, ExternalLink, FileText, MapPin, Printer, Sparkles } from 'lucide-react';
+import {
+  Calendar,
+  Clock,
+  Download,
+  ExternalLink,
+  FileText,
+  MapPin,
+  Printer,
+  Sparkles,
+  Store,
+} from 'lucide-react';
 import { CLUB_INFO, DEFAULT_COIN_SHOW, DEFAULT_MEETINGS } from '@/data/clubData';
 import { useClubDetails } from '@/lib/clubDetails';
 import {
@@ -8,16 +18,19 @@ import {
   formatLongDate,
   getTodayIsoLocal,
 } from '@/lib/dates';
+import { withBase } from '@/lib/paths';
 import {
   getSupabaseClient,
   isSafeResourceUrl,
   type ClubEvent,
   type Meeting,
+  type ShowDealer,
 } from '@/lib/supabase';
 
 export default function LiveMeetingsSchedule() {
   const [meetings, setMeetings] = useState<Meeting[]>(DEFAULT_MEETINGS);
   const [events, setEvents] = useState<ClubEvent[]>([DEFAULT_COIN_SHOW]);
+  const [dealers, setDealers] = useState<ShowDealer[]>([]);
   const [showPast, setShowPast] = useState(false);
   const clubDetails = useClubDetails();
 
@@ -27,7 +40,7 @@ export default function LiveMeetingsSchedule() {
 
     let cancelled = false;
     async function load() {
-      const [meetingsRes, eventsRes] = await Promise.all([
+      const [meetingsRes, eventsRes, dealersRes] = await Promise.all([
         supabase!
           .from('meetings')
           .select('*')
@@ -39,6 +52,12 @@ export default function LiveMeetingsSchedule() {
           .eq('is_published', true)
           .order('is_featured', { ascending: false })
           .order('start_date', { ascending: true, nullsFirst: false }),
+        supabase!
+          .from('show_dealers')
+          .select('*')
+          .eq('is_published', true)
+          .order('sort_order', { ascending: true })
+          .order('dealer_name', { ascending: true }),
       ]);
 
       if (cancelled) return;
@@ -47,6 +66,9 @@ export default function LiveMeetingsSchedule() {
       }
       if (!eventsRes.error && eventsRes.data && eventsRes.data.length > 0) {
         setEvents(eventsRes.data as ClubEvent[]);
+      }
+      if (!dealersRes.error && dealersRes.data) {
+        setDealers(dealersRes.data as ShowDealer[]);
       }
     }
 
@@ -317,14 +339,23 @@ export default function LiveMeetingsSchedule() {
                       </div>
                     </dl>
 
-                    <div className="bg-navy-50 border border-navy-100 rounded-md p-4 sm:p-5">
+                    <div className="bg-navy-50 border border-navy-100 rounded-md p-4 sm:p-5 space-y-3">
                       <h4 className="font-serif text-lg font-bold text-navy-900">
                         Dealer Tables &amp; Bourse Information
                       </h4>
-                      <p className="mt-1.5 text-sm sm:text-base text-ink-700 leading-relaxed">
+                      <p className="text-sm sm:text-base text-ink-700 leading-relaxed">
                         {ev.dealer_info ||
                           '[TBD] — Dealer table details will be posted once confirmed.'}
                       </p>
+                      <div className="no-print pt-1">
+                        <a
+                          href={withBase('/about?topic=dealer_table#contact')}
+                          className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-md bg-bronze-800 text-white font-semibold text-sm hover:bg-navy-900 no-underline transition-colors"
+                        >
+                          <Store className="w-4 h-4" aria-hidden="true" />
+                          Request a Dealer Table
+                        </a>
+                      </div>
                     </div>
 
                     {hasPosterPdf && (
@@ -360,6 +391,86 @@ export default function LiveMeetingsSchedule() {
               </article>
             );
           })}
+
+          {/* Participating Coin Show Dealers Directory */}
+          <div className="archival-card p-6 sm:p-8 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h3 className="font-serif text-2xl font-bold text-navy-900 flex items-center gap-2">
+                  <Store className="w-5 h-5 text-bronze-700" aria-hidden="true" />
+                  Participating Coin Show Dealers
+                </h3>
+                <p className="text-sm text-ink-700 mt-1">
+                  Confirmed dealers and specialties for our Annual Coin, Stamp &amp; Collectible Show.
+                </p>
+              </div>
+              <a
+                href={withBase('/about?topic=dealer_table#contact')}
+                className="no-print inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 rounded-md border border-parchment-300 bg-white text-sm font-semibold text-navy-900 hover:bg-parchment-100 no-underline"
+              >
+                Apply for a Dealer Table &rarr;
+              </a>
+            </div>
+
+            {dealers.length === 0 ? (
+              <div className="bg-parchment-50 border border-parchment-200 rounded-md p-5 text-sm text-ink-700">
+                Participating dealer tables will be listed here as dealers are confirmed for the
+                upcoming show. Interested dealers can submit a table request anytime using our{' '}
+                <a
+                  href={withBase('/about?topic=dealer_table#contact')}
+                  className="text-bronze-800 font-semibold underline underline-offset-4 hover:text-navy-900"
+                >
+                  Dealer Table Request form
+                </a>
+                .
+              </div>
+            ) : (
+              <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 list-none p-0 m-0">
+                {dealers.map((dealer) => {
+                  const link =
+                    dealer.website_or_contact && isSafeResourceUrl(dealer.website_or_contact)
+                      ? dealer.website_or_contact
+                      : null;
+                  return (
+                    <li
+                      key={dealer.id}
+                      className="bg-parchment-50 border border-parchment-200 rounded-md p-4 flex flex-col justify-between gap-2.5"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          {dealer.table_label && (
+                            <span className="text-xs font-bold uppercase tracking-wider bg-navy-900 text-gold-300 px-2 py-0.5 rounded">
+                              {dealer.table_label}
+                            </span>
+                          )}
+                          {dealer.location_origin && (
+                            <span className="text-xs text-ink-600">{dealer.location_origin}</span>
+                          )}
+                        </div>
+                        <h4 className="font-serif text-lg font-bold text-navy-900">
+                          {dealer.dealer_name}
+                        </h4>
+                        <p className="text-sm text-ink-700 leading-relaxed">{dealer.specialties}</p>
+                      </div>
+                      {link && (
+                        <a
+                          href={link}
+                          target={link.startsWith('mailto:') ? undefined : '_blank'}
+                          rel={link.startsWith('mailto:') ? undefined : 'noopener noreferrer'}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-bronze-800 hover:text-navy-900 underline underline-offset-4"
+                        >
+                          {link.startsWith('mailto:') ? link.replace('mailto:', '') : 'Visit dealer website'}
+                          {!link.startsWith('mailto:') && (
+                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                          )}
+                        </a>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
 
           {hasShowPhoto && (
             <figure className="no-print archival-card overflow-hidden">

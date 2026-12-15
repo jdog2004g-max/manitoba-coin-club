@@ -1,0 +1,28 @@
+name: December Annual Dues Renewal Reminders
+
+on:
+  schedule:
+    # December 1 & December 15 at 15:00 UTC (9:00 AM Winnipeg Time / CST)
+    - cron: '0 15 1,15 12 *'
+  workflow_dispatch:
+
+jobs:
+  send-reminders:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger MCC renewal reminder Edge Function
+        env:
+          SUPABASE_URL: ${{ vars.PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          RENEWAL_CRON_SECRET: ${{ secrets.RENEWAL_CRON_SECRET }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$RENEWAL_CRON_SECRET" ]; then
+            echo "RENEWAL_CRON_SECRET not configured yet; skipping scheduled renewal emails."
+            exit 0
+          fi
+          curl -fsS -X POST "${SUPABASE_URL}/functions/v1/send-club-email" \
+            -H "Content-Type: application/json" \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "x-renewal-cron-secret: ${RENEWAL_CRON_SECRET}" \
+            -d '{"action":"send_renewal_reminders"}'
+          echo ""

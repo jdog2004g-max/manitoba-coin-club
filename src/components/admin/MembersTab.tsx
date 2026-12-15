@@ -3,7 +3,9 @@ import {
   AlertTriangle,
   CalendarClock,
   CheckCircle2,
+  CheckSquare,
   CreditCard,
+  Download,
   Eye,
   EyeOff,
   KeyRound,
@@ -46,6 +48,12 @@ function isPaidForYear(member: ManagedMember, year: number): boolean {
   return (member.dues_paid_through_year ?? 0) >= year;
 }
 
+function csvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? '' : String(value);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 interface MembersTabProps {
   currentAdminId: string | null;
   currentWinnipegYear: number;
@@ -75,6 +83,14 @@ export default function MembersTab({
   // Manual Jan 1 / Current-Year Suspension confirmation
   const [confirmSuspensionOpen, setConfirmSuspensionOpen] = useState(false);
   const [runningSuspension, setRunningSuspension] = useState(false);
+
+  // Treasurer Bulk Mark Paid state
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkYear, setBulkYear] = useState<string>(String(currentWinnipegYear));
+  const [bulkMethod, setBulkMethod] = useState<string>('e-Transfer');
+  const [bulkTier, setBulkTier] = useState<string>('');
+  const [bulkActivate, setBulkActivate] = useState<boolean>(true);
+  const [runningBulk, setRunningBulk] = useState(false);
 
   // Add Member form
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -193,6 +209,140 @@ export default function MembersTab({
       );
     });
   }, [members, statusFilter, paymentFilter, searchQuery, currentWinnipegYear, nextYear]);
+
+  const memberIdSet = useMemo(() => new Set(members.map((m) => m.user_id)), [members]);
+  const activeSelectedIds = useMemo(
+    () => selectedIds.filter((id) => memberIdSet.has(id)),
+    [selectedIds, memberIdSet]
+  );
+  const selectedIdSet = useMemo(() => new Set(activeSelectedIds), [activeSelectedIds]);
+
+  const selectableFiltered = useMemo(
+    () => filtered.filter((m) => !isExemptFromDues(m)),
+    [filtered]
+  );
+  const unpaidSelectableFiltered = useMemo(
+    () => selectableFiltered.filter((m) => !isPaidForYear(m, currentWinnipegYear)),
+    [selectableFiltered, currentWinnipegYear]
+  );
+
+  function toggleMemberSelection(userId: string) {
+    setSelectedIds((prev) =>
+      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
+    );
+  }
+
+  function handleExportCsv() {
+    const rowsToExport = filtered;
+    const headers = [
+      'Username',
+      'Full Name',
+      'Contact Email',
+      'Role',
+      'Account Status',
+      `Dues Status (${currentWinnipegYear})`,
+      'Paid Through Year',
+      'Membership Tier',
+      'Payment Method',
+      'Last Paid Date',
+      'Dues Exempt',
+      'Auto-Suspended Year',
+      'Joined Date',
+      'Last Sign-In',
+      'Bulletin Posts (Last 7d)',
+      'Bulletin Posts (Total)',
+      'Executive Notes',
+    ];
+
+    const lines = [
+      headers.map(csvCell).join(','),
+      ...rowsToExport.map((m) => {
+        const exempt = isExemptFromDues(m);
+        const paidStatus = exempt
+          ? 'Exempt'
+          : isPaidForYear(m, currentWinnipegYear)
+            ? 'Paid'
+            : 'Unpaid';
+        return [
+          m.username,
+          m.display_name,
+          m.contact_email ?? '',
+          m.role === 'admin' ? 'Executive Admin' : 'Club Member',
+          m.status,
+          paidStatus,
+          m.dues_paid_through_year ?? '',
+          m.dues_tier ?? '',
+          m.dues_payment_method ?? '',
+          m.dues_paid_at ? m.dues_paid_at.slice(0, 10) : '',
+          exempt ? 'Yes' : 'No',
+          m.auto_suspended_for_year ?? '',
+          m.created_at ? m.created_at.slice(0, 10) : '',
+          m.last_sign_in_at ? m.last_sign_in_at.slice(0, 10) : '',
+          m.posts_last_7_days,
+          m.posts_total,
+          m.admin_notes ?? '',
+        ]
+          .map(csvCell)
+          .join(',');
+      }),
+    ];
+
+    const csvContent = `\uFEFF${lines.join('\r\n')}\r\n`;
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const today = new Date().toISOString().slice(0, 10);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mcc-members-roster-${today}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    onNotify(
+      'success',
+      `Exported ${rowsToExport.length} ${rowsToExport.length === 1 ? 'member' : 'members'} to mcc-members-roster-${today}.csv.`
+    );
+  }
+
+  async function handleBulkRecordPayment(e: SyntheticEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const supabase = getSupabaseClient();
+    if (!supabase || activeSelectedIds.length === 0) return;
+
+    const yearNum = Number.parseInt(bulkYear, 10);
+    if (Number.isNaN(yearNum) || yearNum < 1954 || yearNum > 2150) {
+      onNotify('error', 'Please enter a valid dues year (e.g., 2026 or 2027).');
+      return;
+    }
+
+    setRunningBulk(true);
+    const { data, error } = await invokeEdgeFunction<{
+      updatedCount?: number;
+      paidThroughYear?: number;
+    }>(supabase, 'manage-members', {
+      action: 'bulk_record_payment',
+      userIds: activeSelectedIds,
+      paidThroughYear: yearNum,
+      paymentMethod: bulkMethod,
+      tier: bulkTier || undefined,
+      activateAccounts: bulkActivate,
+    });
+    setRunningBulk(false);
+
+    if (error) {
+      onNotify('error', `Bulk dues update failed: ${error}`);
+      return;
+    }
+
+    const updated = data?.updatedCount ?? activeSelectedIds.length;
+    setSelectedIds([]);
+    onNotify(
+      'success',
+      `Marked ${updated} ${updated === 1 ? 'member' : 'members'} paid through ${data?.paidThroughYear ?? yearNum} (${bulkMethod}).`
+    );
+    await onRefresh();
+  }
 
   async function handleCreateMember(e: SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -531,14 +681,25 @@ export default function MembersTab({
               reset passwords, or suspend/delete inactive accounts.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowCreateForm((v) => !v)}
-            className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-md bg-navy-900 text-white text-sm font-bold hover:bg-navy-800 cursor-pointer shrink-0"
-          >
-            <UserPlus className="w-4 h-4" aria-hidden="true" />
-            {showCreateForm ? 'Close Add Form' : 'Add Member Account'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={filtered.length === 0}
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-md border border-parchment-300 bg-white text-navy-900 text-sm font-bold hover:bg-parchment-100 disabled:opacity-50 cursor-pointer"
+            >
+              <Download className="w-4 h-4 text-bronze-700" aria-hidden="true" />
+              Export CSV ({filtered.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreateForm((v) => !v)}
+              className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-md bg-navy-900 text-white text-sm font-bold hover:bg-navy-800 cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4" aria-hidden="true" />
+              {showCreateForm ? 'Close Add Form' : 'Add Member Account'}
+            </button>
+          </div>
         </div>
 
         <div className="space-y-3 pt-2 border-t border-parchment-200">
@@ -837,6 +998,162 @@ export default function MembersTab({
         </form>
       )}
 
+      {/* Treasurer Selection Bar & Bulk Mark Paid Panel */}
+      {selectableFiltered.length > 0 && (
+        <div className="archival-card p-4 sm:p-5 space-y-4 bg-parchment-50/70">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-navy-900">
+                <CheckSquare className="w-4 h-4 text-bronze-700" aria-hidden="true" />
+                Bulk Treasurer Actions:
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedIds(selectableFiltered.map((m) => m.user_id))}
+                className="min-h-[34px] px-3 py-1 rounded border border-parchment-300 bg-white font-semibold text-navy-900 hover:bg-parchment-100 cursor-pointer"
+              >
+                Select All Visible ({selectableFiltered.length})
+              </button>
+              {unpaidSelectableFiltered.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds(unpaidSelectableFiltered.map((m) => m.user_id))}
+                  className="min-h-[34px] px-3 py-1 rounded border border-crimson-700/35 bg-crimson-100/60 font-semibold text-crimson-700 hover:bg-crimson-100 cursor-pointer"
+                >
+                  Select Visible Unpaid ({unpaidSelectableFiltered.length})
+                </button>
+              )}
+              {activeSelectedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds([])}
+                  className="min-h-[34px] px-3 py-1 rounded border border-parchment-300 bg-white font-semibold text-ink-700 hover:bg-parchment-100 cursor-pointer"
+                >
+                  Clear Selection ({activeSelectedIds.length})
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-ink-600">
+              {activeSelectedIds.length === 0
+                ? 'Check members below after a meeting to record annual dues in one click.'
+                : `${activeSelectedIds.length} ${activeSelectedIds.length === 1 ? 'member' : 'members'} selected for bulk dues update.`}
+            </p>
+          </div>
+
+          {activeSelectedIds.length > 0 && (
+            <form
+              onSubmit={handleBulkRecordPayment}
+              aria-labelledby="bulk-pay-heading"
+              className="pt-4 border-t border-gold-400/50 bg-white p-4 rounded-md border space-y-3"
+            >
+              <h4
+                id="bulk-pay-heading"
+                className="text-xs font-bold uppercase tracking-wider text-bronze-800"
+              >
+                Bulk Mark Paid — {activeSelectedIds.length}{' '}
+                {activeSelectedIds.length === 1 ? 'Selected Member' : 'Selected Members'}
+              </h4>
+              <div className="grid gap-3 sm:grid-cols-3 items-end">
+                <div>
+                  <label htmlFor="bulk-pay-year" className="block text-xs font-bold text-navy-900 mb-1">
+                    Paid Through Year
+                  </label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      id="bulk-pay-year"
+                      type="number"
+                      required
+                      min={1954}
+                      max={2150}
+                      value={bulkYear}
+                      onChange={(e) => setBulkYear(e.target.value)}
+                      className="w-24 tabular-nums"
+                    />
+                    {[currentWinnipegYear, nextYear, nextYear + 1].map((yr) => (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => setBulkYear(String(yr))}
+                        className={`min-h-[36px] px-2.5 py-1 rounded text-xs font-bold border tabular-nums cursor-pointer ${
+                          bulkYear === String(yr)
+                            ? 'bg-navy-900 text-white border-navy-900'
+                            : 'bg-white text-navy-900 border-parchment-300 hover:bg-parchment-100'
+                        }`}
+                      >
+                        {yr}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="bulk-pay-method" className="block text-xs font-bold text-navy-900 mb-1">
+                    Payment Method
+                  </label>
+                  <select
+                    id="bulk-pay-method"
+                    value={bulkMethod}
+                    onChange={(e) => setBulkMethod(e.target.value)}
+                    className="w-full"
+                  >
+                    {PAYMENT_METHODS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="bulk-pay-tier" className="block text-xs font-bold text-navy-900 mb-1">
+                    Membership Tier (optional)
+                  </label>
+                  <select
+                    id="bulk-pay-tier"
+                    value={bulkTier}
+                    onChange={(e) => setBulkTier(e.target.value)}
+                    className="w-full"
+                  >
+                    <option value="">Keep each member’s current tier</option>
+                    {DUES_TIERS.map((tier) => (
+                      <option key={tier} value={tier}>
+                        Set all to {tier}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex items-center gap-2">
+                  <input
+                    id="bulk-pay-activate"
+                    type="checkbox"
+                    checked={bulkActivate}
+                    onChange={(e) => setBulkActivate(e.target.checked)}
+                    className="w-4 h-4"
+                  />
+                  <label htmlFor="bulk-pay-activate" className="text-xs font-semibold text-navy-900">
+                    Also approve / reactivate any pending or suspended accounts in selection
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={runningBulk}
+                  className="inline-flex items-center gap-1.5 min-h-[42px] px-5 py-2 rounded-md bg-mint-700 text-white text-xs sm:text-sm font-bold hover:bg-mint-700/90 disabled:opacity-60 cursor-pointer"
+                >
+                  <CreditCard className="w-4 h-4" aria-hidden="true" />
+                  {runningBulk
+                    ? 'Updating Accounts…'
+                    : `Mark ${activeSelectedIds.length} Paid Through ${bulkYear || currentWinnipegYear}`}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+
       {/* Members Directory */}
       {filtered.length === 0 ? (
         <div className="archival-card p-8 text-center text-sm text-ink-600">
@@ -850,20 +1167,36 @@ export default function MembersTab({
             const isBusy = busyId === member.user_id;
             const exempt = isExemptFromDues(member);
             const paidCurrent = isPaidForYear(member, currentWinnipegYear);
+            const isSelected = selectedIdSet.has(member.user_id);
 
             return (
               <li
                 key={member.user_id}
                 className={`archival-card p-5 space-y-4 ${
-                  member.status === 'pending'
-                    ? 'border-l-4 border-l-gold-400'
-                    : !exempt && !paidCurrent && member.status === 'active'
-                      ? 'border-l-4 border-l-crimson-700'
-                      : ''
+                  isSelected
+                    ? 'ring-2 ring-bronze-700 bg-gold-100/20'
+                    : member.status === 'pending'
+                      ? 'border-l-4 border-l-gold-400'
+                      : !exempt && !paidCurrent && member.status === 'active'
+                        ? 'border-l-4 border-l-crimson-700'
+                        : ''
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-1.5">
+                  <div className="flex items-start gap-3">
+                    {!exempt && (
+                      <div className="pt-1">
+                        <input
+                          id={`select-member-${member.user_id}`}
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleMemberSelection(member.user_id)}
+                          aria-label={`Select ${member.display_name} (@${member.username}) for bulk payment`}
+                          className="w-5 h-5 cursor-pointer"
+                        />
+                      </div>
+                    )}
+                    <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${statusMeta.cls}`}
@@ -939,6 +1272,7 @@ export default function MembersTab({
                         <strong>Note:</strong> {member.admin_notes}
                       </p>
                     )}
+                    </div>
                   </div>
 
                   {/* Action Buttons */}

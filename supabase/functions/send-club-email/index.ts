@@ -1,0 +1,580 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-renewal-cron-secret",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function jsonResponse(body: Record<string, unknown>, status: number) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...corsHeaders,
+      "Content-Type": "application/json",
+    },
+  });
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function getWinnipegDateParts(): { year: number; month: number } {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Winnipeg",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(new Date());
+  const year = Number.parseInt(parts.find((p) => p.type === "year")?.value ?? "", 10);
+  const month = Number.parseInt(parts.find((p) => p.type === "month")?.value ?? "", 10);
+  return {
+    year: Number.isNaN(year) ? new Date().getUTCFullYear() : year,
+    month: Number.isNaN(month) ? new Date().getUTCMonth() + 1 : month,
+  };
+}
+
+interface AlertSettings {
+  admin_alert_email: string;
+  notify_admin_on_inquiry: boolean;
+  notify_admin_on_signup: boolean;
+  notify_admin_on_bulletin: boolean;
+  notify_admin_on_library_request: boolean;
+  notify_member_on_approval: boolean;
+  notify_member_on_bulletin_decision: boolean;
+  enable_dec_renewal_reminders: boolean;
+}
+
+const DEFAULT_SETTINGS: AlertSettings = {
+  admin_alert_email: "coins@jacksongordon.ca",
+  notify_admin_on_inquiry: true,
+  notify_admin_on_signup: true,
+  notify_admin_on_bulletin: true,
+  notify_admin_on_library_request: true,
+  notify_member_on_approval: true,
+  notify_member_on_bulletin_decision: true,
+  enable_dec_renewal_reminders: true,
+};
+
+async function deliverEmail(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  params: {
+    eventType: string;
+    to: string;
+    subject: string;
+    html: string;
+    text: string;
+  }
+): Promise<{ status: "sent" | "queued_no_provider" | "failed"; error?: string; id?: string }> {
+  const apiKey = Deno.env.get("RESEND_API_KEY")?.trim() || "";
+  const fromEmail =
+    Deno.env.get("MCC_FROM_EMAIL")?.trim() || "Manitoba Coin Club <onboarding@resend.dev>";
+
+  if (!apiKey) {
+    await supabaseAdmin.from("email_notifications_log").insert({
+      event_type: params.eventType,
+      recipient_email: params.to,
+      subject: params.subject,
+      status: "queued_no_provider",
+      error_message: "RESEND_API_KEY secret is not configured yet in Supabase Edge Function secrets.",
+    });
+    return { status: "queued_no_provider" };
+  }
+
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [params.to],
+        subject: params.subject,
+        html: params.html,
+        text: params.text,
+      }),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
+
+    if (!res.ok) {
+      const errMsg = data?.message || `Resend returned HTTP ${res.status}`;
+      await supabaseAdmin.from("email_notifications_log").insert({
+        event_type: params.eventType,
+        recipient_email: params.to,
+        subject: params.subject,
+        status: "failed",
+        error_message: errMsg,
+      });
+      return { status: "failed", error: errMsg };
+    }
+
+    await supabaseAdmin.from("email_notifications_log").insert({
+      event_type: params.eventType,
+      recipient_email: params.to,
+      subject: params.subject,
+      status: "sent",
+      provider_message_id: data?.id ?? null,
+    });
+    return { status: "sent", id: data?.id };
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : "Network error sending email";
+    await supabaseAdmin.from("email_notifications_log").insert({
+      event_type: params.eventType,
+      recipient_email: params.to,
+      subject: params.subject,
+      status: "failed",
+      error_message: errMsg,
+    });
+    return { status: "failed", error: errMsg };
+  }
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed." }, 405);
+  }
+
+  try {
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!supabaseUrl || !serviceRoleKey) {
+      return jsonResponse({ error: "Server configuration missing." }, 500);
+    }
+
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
+    const payload = await req.json().catch(() => null);
+    const action = typeof payload?.action === "string" ? payload.action : "";
+
+    const { data: settingsRow } = await supabaseAdmin
+      .from("email_alert_settings")
+      .select("*")
+      .eq("id", 1)
+      .maybeSingle();
+
+    const settings: AlertSettings = {
+      ...DEFAULT_SETTINGS,
+      ...(settingsRow ?? {}),
+    };
+
+    const providerConfigured = Boolean(Deno.env.get("RESEND_API_KEY")?.trim());
+    const fromEmail =
+      Deno.env.get("MCC_FROM_EMAIL")?.trim() || "Manitoba Coin Club <onboarding@resend.dev>";
+
+    async function getCallerAuth(): Promise<{
+      userId: string | null;
+      role: string | null;
+      isActiveMember: boolean;
+    }> {
+      const authHeader = req.headers.get("Authorization");
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return { userId: null, role: null, isActiveMember: false };
+      }
+      const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+      const { data } = await supabaseAdmin.auth.getUser(token);
+      const user = data?.user;
+      if (!user) return { userId: null, role: null, isActiveMember: false };
+
+      const [roleRes, profRes] = await Promise.all([
+        supabaseAdmin.from("user_roles").select("role").eq("user_id", user.id).maybeSingle(),
+        supabaseAdmin.from("member_profiles").select("status").eq("user_id", user.id).maybeSingle(),
+      ]);
+
+      const role = roleRes.data?.role ?? null;
+      const isActiveMember =
+        role === "admin" || (role === "member" && profRes.data?.status === "active");
+      return { userId: user.id, role, isActiveMember };
+    }
+
+    // =========================================================================
+    // 1. ADMIN STATUS CHECK
+    // =========================================================================
+    if (action === "status") {
+      const caller = await getCallerAuth();
+      if (caller.role !== "admin") {
+        return jsonResponse({ error: "Forbidden: administrator privileges required." }, 403);
+      }
+      const { data: logs } = await supabaseAdmin
+        .from("email_notifications_log")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(20);
+
+      return jsonResponse(
+        {
+          providerConfigured,
+          fromEmail,
+          settings,
+          logs: logs ?? [],
+        },
+        200
+      );
+    }
+
+    // =========================================================================
+    // 2. ADMIN TEST EMAIL
+    // =========================================================================
+    if (action === "test_email") {
+      const caller = await getCallerAuth();
+      if (caller.role !== "admin") {
+        return jsonResponse({ error: "Forbidden: administrator privileges required." }, 403);
+      }
+      const to =
+        typeof payload?.toEmail === "string" && EMAIL_RE.test(payload.toEmail.trim())
+          ? payload.toEmail.trim()
+          : settings.admin_alert_email;
+
+      const result = await deliverEmail(supabaseAdmin, {
+        eventType: "test_email",
+        to,
+        subject: "Manitoba Coin Club — Test Email Notification",
+        html: `<p>Hello from <strong>Manitoba Coin Club, Incorporated</strong>!</p><p>Your automated website email alert pipeline is working properly.</p>`,
+        text: "Hello from Manitoba Coin Club, Incorporated! Your automated website email alert pipeline is working properly.",
+      });
+
+      return jsonResponse({ success: true, providerConfigured, result }, 200);
+    }
+
+    // =========================================================================
+    // 3. PUBLIC CONTACT / DEALER TABLE INQUIRY ALERT -> ADMIN
+    // =========================================================================
+    if (action === "new_inquiry") {
+      if (!settings.notify_admin_on_inquiry || !EMAIL_RE.test(settings.admin_alert_email)) {
+        return jsonResponse({ skipped: true }, 200);
+      }
+
+      const inquiryId = Number(payload?.inquiryId);
+      const senderEmail =
+        typeof payload?.senderEmail === "string" ? payload.senderEmail.trim() : "";
+      const subjectHint =
+        typeof payload?.subject === "string" ? payload.subject.trim() : "";
+
+      let inq = null;
+      if (Number.isInteger(inquiryId) && inquiryId > 0) {
+        const { data } = await supabaseAdmin
+          .from("inquiries")
+          .select("*")
+          .eq("id", inquiryId)
+          .maybeSingle();
+        inq = data;
+      } else if (senderEmail && subjectHint) {
+        const threeMinAgo = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+        const { data } = await supabaseAdmin
+          .from("inquiries")
+          .select("*")
+          .eq("sender_email", senderEmail)
+          .eq("subject", subjectHint)
+          .gte("created_at", threeMinAgo)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        inq = data;
+      } else {
+        return jsonResponse({ error: "Missing inquiry identifier." }, 400);
+      }
+
+      if (!inq) return jsonResponse({ error: "Inquiry not found." }, 404);
+      const ageMs = Date.now() - new Date(inq.created_at).getTime();
+      if (ageMs > 15 * 60 * 1000) {
+        return jsonResponse({ skipped: true, reason: "stale" }, 200);
+      }
+
+      const label = inq.inquiry_type === "dealer_table" ? "Dealer Table Request" : "Website Inquiry";
+      const subject = `[MCC ${label}] ${inq.subject}`;
+      const html = `
+        <h2>New ${escapeHtml(label)}</h2>
+        <p><strong>From:</strong> ${escapeHtml(inq.sender_name)} (${escapeHtml(inq.sender_email)})</p>
+        <p><strong>Topic:</strong> ${escapeHtml(inq.inquiry_type)}</p>
+        <p><strong>Subject:</strong> ${escapeHtml(inq.subject)}</p>
+        <hr />
+        <p style="white-space:pre-line">${escapeHtml(inq.message)}</p>
+        <hr />
+        <p>Review and manage this message in the Executive Admin Portal Inbox.</p>
+      `;
+      const text = `New ${label}\nFrom: ${inq.sender_name} (${inq.sender_email})\nTopic: ${inq.inquiry_type}\nSubject: ${inq.subject}\n\n${inq.message}`;
+
+      const result = await deliverEmail(supabaseAdmin, {
+        eventType: inq.inquiry_type === "dealer_table" ? "new_dealer_table_request" : "new_inquiry",
+        to: settings.admin_alert_email,
+        subject,
+        html,
+        text,
+      });
+
+      return jsonResponse({ success: true, result }, 200);
+    }
+
+    // =========================================================================
+    // 4. MEMBER BULLETIN SUBMISSION ALERT -> ADMIN
+    // =========================================================================
+    if (action === "new_bulletin_post") {
+      const caller = await getCallerAuth();
+      if (!caller.isActiveMember) {
+        return jsonResponse({ error: "Authentication required." }, 401);
+      }
+      if (!settings.notify_admin_on_bulletin || !EMAIL_RE.test(settings.admin_alert_email)) {
+        return jsonResponse({ skipped: true }, 200);
+      }
+
+      const postId = Number(payload?.postId);
+      if (!Number.isInteger(postId)) {
+        return jsonResponse({ error: "Invalid postId." }, 400);
+      }
+
+      const { data: post } = await supabaseAdmin
+        .from("bulletin_posts")
+        .select("*")
+        .eq("id", postId)
+        .maybeSingle();
+
+      if (!post) return jsonResponse({ error: "Bulletin post not found." }, 404);
+
+      const subject = `[MCC Bulletin Pending Approval] ${post.title}`;
+      const html = `
+        <h2>New Community Bulletin Post Awaiting Approval</h2>
+        <p><strong>Author:</strong> ${escapeHtml(post.author_display_name)} (@${escapeHtml(post.author_username)})</p>
+        <p><strong>Category:</strong> ${escapeHtml(post.category)}</p>
+        <p><strong>Title:</strong> ${escapeHtml(post.title)}</p>
+        ${post.price_label ? `<p><strong>Price / Note:</strong> ${escapeHtml(post.price_label)}</p>` : ""}
+        <p style="white-space:pre-line">${escapeHtml(post.body)}</p>
+        <p>Sign in to the Executive Admin Portal → Bulletin Board to approve, set duration, or reject.</p>
+      `;
+      const text = `New Bulletin Post Pending Approval\nAuthor: ${post.author_display_name} (@${post.author_username})\nTitle: ${post.title}\n\n${post.body}`;
+
+      const result = await deliverEmail(supabaseAdmin, {
+        eventType: "new_bulletin_post",
+        to: settings.admin_alert_email,
+        subject,
+        html,
+        text,
+      });
+      return jsonResponse({ success: true, result }, 200);
+    }
+
+    // =========================================================================
+    // 5. MEMBER LIBRARY BORROW REQUEST ALERT -> ADMIN / LIBRARIAN
+    // =========================================================================
+    if (action === "new_library_request") {
+      const caller = await getCallerAuth();
+      if (!caller.isActiveMember) {
+        return jsonResponse({ error: "Authentication required." }, 401);
+      }
+      if (!settings.notify_admin_on_library_request || !EMAIL_RE.test(settings.admin_alert_email)) {
+        return jsonResponse({ skipped: true }, 200);
+      }
+
+      const requestId = Number(payload?.requestId);
+      if (!Number.isInteger(requestId)) {
+        return jsonResponse({ error: "Invalid requestId." }, 400);
+      }
+
+      const { data: reqRow } = await supabaseAdmin
+        .from("library_requests")
+        .select("*")
+        .eq("id", requestId)
+        .maybeSingle();
+
+      if (!reqRow) return jsonResponse({ error: "Library request not found." }, 404);
+
+      const { data: book } = await supabaseAdmin
+        .from("library_books")
+        .select("title, call_number")
+        .eq("id", reqRow.book_id)
+        .maybeSingle();
+
+      const bookTitle = book?.title ?? `Book #${reqRow.book_id}`;
+      const subject = `[MCC Library Request] Bring "${bookTitle}" to Next Meeting`;
+      const html = `
+        <h2>Club Library Borrow Request</h2>
+        <p><strong>Member:</strong> ${escapeHtml(reqRow.requester_display_name)} (@${escapeHtml(reqRow.requester_username)})</p>
+        <p><strong>Book:</strong> ${escapeHtml(bookTitle)}${book?.call_number ? ` (${escapeHtml(book.call_number)})` : ""}</p>
+        ${reqRow.target_meeting_label ? `<p><strong>Target Meeting:</strong> ${escapeHtml(reqRow.target_meeting_label)}</p>` : ""}
+        ${reqRow.member_note ? `<p><strong>Member Note:</strong> ${escapeHtml(reqRow.member_note)}</p>` : ""}
+        <p>Manage this request in Admin Portal → Club Library.</p>
+      `;
+      const text = `Club Library Request\nMember: ${reqRow.requester_display_name} (@${reqRow.requester_username})\nBook: ${bookTitle}\nMeeting: ${reqRow.target_meeting_label ?? "Next Monthly Meeting"}`;
+
+      const result = await deliverEmail(supabaseAdmin, {
+        eventType: "new_library_request",
+        to: settings.admin_alert_email,
+        subject,
+        html,
+        text,
+      });
+      return jsonResponse({ success: true, result }, 200);
+    }
+
+    // =========================================================================
+    // 6. BULLETIN MODERATION DECISION -> MEMBER
+    // =========================================================================
+    if (action === "bulletin_decision") {
+      const caller = await getCallerAuth();
+      if (caller.role !== "admin") {
+        return jsonResponse({ error: "Forbidden: administrator privileges required." }, 403);
+      }
+      if (!settings.notify_member_on_bulletin_decision) {
+        return jsonResponse({ skipped: true }, 200);
+      }
+
+      const postId = Number(payload?.postId);
+      if (!Number.isInteger(postId)) {
+        return jsonResponse({ error: "Invalid postId." }, 400);
+      }
+
+      const { data: post } = await supabaseAdmin
+        .from("bulletin_posts")
+        .select("*")
+        .eq("id", postId)
+        .maybeSingle();
+
+      if (!post) return jsonResponse({ error: "Post not found." }, 404);
+
+      const { data: author } = await supabaseAdmin
+        .from("member_profiles")
+        .select("contact_email, display_name")
+        .eq("user_id", post.author_id)
+        .maybeSingle();
+
+      if (!author?.contact_email || !EMAIL_RE.test(author.contact_email)) {
+        return jsonResponse({ skipped: true, reason: "no_member_email" }, 200);
+      }
+
+      const approved = post.status === "approved";
+      const subject = approved
+        ? `Your MCC Bulletin Post Is Now Live: "${post.title}"`
+        : `Update on Your MCC Bulletin Post: "${post.title}"`;
+      const expiryStr = post.expires_at
+        ? new Date(post.expires_at).toLocaleDateString("en-CA", {
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+          })
+        : null;
+
+      const html = approved
+        ? `<p>Hi ${escapeHtml(author.display_name)},</p><p>Your Manitoba Coin Club Community Bulletin Board post <strong>“${escapeHtml(post.title)}”</strong> has been approved and is now live in the Members Area${expiryStr ? ` through <strong>${escapeHtml(expiryStr)}</strong>` : ""}.</p>${post.moderation_notes ? `<p><strong>Executive Note:</strong> ${escapeHtml(post.moderation_notes)}</p>` : ""}`
+        : `<p>Hi ${escapeHtml(author.display_name)},</p><p>Your Community Bulletin Board submission <strong>“${escapeHtml(post.title)}”</strong> was not approved for publication at this time.</p>${post.moderation_notes ? `<p><strong>Executive Note:</strong> ${escapeHtml(post.moderation_notes)}</p>` : ""}`;
+
+      const text = approved
+        ? `Hi ${author.display_name}, your MCC Bulletin Board post "${post.title}" has been approved and is now live in the Members Area${expiryStr ? ` through ${expiryStr}` : ""}.`
+        : `Hi ${author.display_name}, your MCC Bulletin Board submission "${post.title}" was not approved.${post.moderation_notes ? ` Note: ${post.moderation_notes}` : ""}`;
+
+      const result = await deliverEmail(supabaseAdmin, {
+        eventType: approved ? "bulletin_approved" : "bulletin_rejected",
+        to: author.contact_email,
+        subject,
+        html,
+        text,
+      });
+
+      return jsonResponse({ success: true, result }, 200);
+    }
+
+    // =========================================================================
+    // 7. DECEMBER / ANNUAL RENEWAL REMINDERS (ADMIN OR SCHEDULED CRON SECRET)
+    // =========================================================================
+    if (action === "send_renewal_reminders") {
+      const cronHeader = req.headers.get("x-renewal-cron-secret")?.trim() || "";
+      const expectedCronSecret = Deno.env.get("RENEWAL_CRON_SECRET")?.trim() || "";
+      const authorizedByCron = Boolean(expectedCronSecret && cronHeader === expectedCronSecret);
+
+      if (!authorizedByCron) {
+        const caller = await getCallerAuth();
+        if (caller.role !== "admin") {
+          return jsonResponse({ error: "Forbidden: administrator privileges required." }, 403);
+        }
+      } else if (!settings.enable_dec_renewal_reminders) {
+        return jsonResponse({ skipped: true, reason: "disabled_in_settings" }, 200);
+      }
+
+      const { year: wpgYear, month: wpgMonth } = getWinnipegDateParts();
+      const defaultTargetYear = wpgMonth >= 11 ? wpgYear + 1 : wpgYear;
+      const requestedYear =
+        typeof payload?.targetYear === "number" &&
+        payload.targetYear >= 1954 &&
+        payload.targetYear <= 2150
+          ? payload.targetYear
+          : defaultTargetYear;
+
+      const [adminsRes, activeMembersRes] = await Promise.all([
+        supabaseAdmin.from("user_roles").select("user_id").eq("role", "admin"),
+        supabaseAdmin
+          .from("member_profiles")
+          .select("user_id, username, display_name, contact_email, dues_paid_through_year, dues_exempt")
+          .eq("status", "active")
+          .eq("dues_exempt", false),
+      ]);
+
+      const adminIds = new Set((adminsRes.data ?? []).map((r) => r.user_id));
+      const targets = (activeMembersRes.data ?? []).filter(
+        (m) =>
+          !adminIds.has(m.user_id) &&
+          (m.dues_paid_through_year ?? 0) < requestedYear &&
+          typeof m.contact_email === "string" &&
+          EMAIL_RE.test(m.contact_email)
+      );
+
+      let sent = 0;
+      let queued = 0;
+      let failed = 0;
+
+      for (const m of targets) {
+        const subject = `Manitoba Coin Club — ${requestedYear} Annual Membership Renewal Reminder`;
+        const html = `
+          <p>Hello ${escapeHtml(m.display_name)},</p>
+          <p>This is a friendly reminder from the <strong>Manitoba Coin Club, Incorporated</strong> that <strong>${requestedYear} annual membership dues</strong> are due before <strong>January 1, ${requestedYear}</strong>.</p>
+          <p>Member portal accounts without ${requestedYear} dues recorded are automatically paused on January 1 (Winnipeg time) until renewal dues are received. Renewing keeps uninterrupted access to <em>Bison Tales</em>, the Club Reference Library, and the Community Bulletin Board.</p>
+          <p><strong>Annual Dues:</strong> Youth $5 · Regular $15 · Family $20 · Corporate $25 (CAD)</p>
+          <p><strong>How to Renew:</strong> Send an Interac e-Transfer to <strong>treasurer@manitobacoinclub.org</strong> (please include your name or username <code>@${escapeHtml(m.username)}</code> in the memo) or pay at our next monthly meeting at the Winnipeg Royal Canadian Mint.</p>
+          <p>Thank you for being part of the Manitoba Coin Club!</p>
+        `;
+        const text = `Hello ${m.display_name},\n\nFriendly reminder from Manitoba Coin Club Inc. that ${requestedYear} annual membership dues are due before January 1, ${requestedYear}. Accounts without ${requestedYear} dues recorded are automatically paused on Jan 1 until renewal is recorded.\n\nAnnual Dues: Youth $5, Regular $15, Family $20, Corporate $25 (CAD).\nRenew via Interac e-Transfer to treasurer@manitobacoinclub.org (include @${m.username} in the memo) or at the next monthly meeting.`;
+
+        const res = await deliverEmail(supabaseAdmin, {
+          eventType: `renewal_reminder_${requestedYear}`,
+          to: m.contact_email!,
+          subject,
+          html,
+          text,
+        });
+        if (res.status === "sent") sent += 1;
+        else if (res.status === "queued_no_provider") queued += 1;
+        else failed += 1;
+      }
+
+      return jsonResponse(
+        {
+          success: true,
+          targetYear: requestedYear,
+          attempted: targets.length,
+          sent,
+          queued,
+          failed,
+          providerConfigured,
+        },
+        200
+      );
+    }
+
+    return jsonResponse({ error: "Unsupported email action." }, 400);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unexpected server error.";
+    return jsonResponse({ error: message }, 500);
+  }
+});

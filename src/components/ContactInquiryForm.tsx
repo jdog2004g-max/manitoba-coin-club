@@ -1,15 +1,25 @@
-import { useId, useRef, useState, type SyntheticEvent } from 'react';
+import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { CheckCircle2, Mail, Send } from 'lucide-react';
 import { withBase } from '@/lib/paths';
-import { getSupabaseClient, type InquiryType } from '@/lib/supabase';
+import { getSupabaseClient, invokeEdgeFunction, type InquiryType } from '@/lib/supabase';
 
 const TOPIC_OPTIONS: Array<{ value: InquiryType; label: string }> = [
   { value: 'general', label: 'General Club Question' },
   { value: 'membership', label: 'Membership, Renewal or e-Transfer' },
-  { value: 'coin_show', label: 'Annual Coin Show & Dealer Tables' },
+  { value: 'dealer_table', label: 'Dealer Table Request (Annual Coin Show)' },
+  { value: 'coin_show', label: 'Annual Coin Show General Inquiry' },
   { value: 'appraisal', label: 'Coin Identification / Appraisal Inquiry' },
   { value: 'other', label: 'Other' },
 ];
+
+const VALID_TOPICS = new Set<InquiryType>([
+  'general',
+  'membership',
+  'dealer_table',
+  'coin_show',
+  'appraisal',
+  'other',
+]);
 
 export default function ContactInquiryForm() {
   const [inquiryType, setInquiryType] = useState<InquiryType>('general');
@@ -30,6 +40,17 @@ export default function ContactInquiryForm() {
   const emailId = useId();
   const subjectId = useId();
   const messageId = useId();
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const topicParam = params.get('topic') as InquiryType | null;
+    if (topicParam && VALID_TOPICS.has(topicParam)) {
+      setInquiryType(topicParam);
+      if (topicParam === 'dealer_table') {
+        setSubject('Annual Coin Show — Dealer Table Request');
+      }
+    }
+  }, []);
 
   async function handleSubmit(e: SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -97,6 +118,13 @@ export default function ContactInquiryForm() {
       );
       return;
     }
+
+    // Fire-and-forget admin alert email
+    invokeEdgeFunction(supabase, 'send-club-email', {
+      action: 'new_inquiry',
+      senderEmail: trimmedEmail,
+      subject: trimmedSubject,
+    }).catch(() => {});
 
     setSubmitted(true);
     setSenderName('');
@@ -263,7 +291,9 @@ export default function ContactInquiryForm() {
               </span>
             </div>
             <p id={`${messageId}-hint`} className="text-xs text-ink-600">
-              Include details about your question, meeting visit, or coin inquiry (at least 10 characters).
+              {inquiryType === 'dealer_table'
+                ? 'Please include your business/dealer name, number of 8-foot tables requested, main specialties (e.g., Canadian Silver, Banknotes, World, Supplies), and preferred phone/email.'
+                : 'Include details about your question, meeting visit, or coin inquiry (at least 10 characters).'}
             </p>
             <textarea
               id={messageId}

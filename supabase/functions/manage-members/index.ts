@@ -24,6 +24,14 @@ function normalizeUsername(raw: string): string {
   return raw.trim().replace(/^@+/, "").toLowerCase();
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function getWinnipegYear(): number {
   const formatted = new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Winnipeg",
@@ -41,6 +49,72 @@ function parseOptionalYear(raw: unknown): { provided: boolean; value: number | n
     return { provided: true, value: null, valid: false };
   }
   return { provided: true, value: num, valid: true };
+}
+
+async function notifyMemberActivated(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  contactEmail: string | null,
+  displayName: string,
+  username: string,
+  paidThroughYear: number | null
+) {
+  if (!contactEmail || !EMAIL_RE.test(contactEmail)) return;
+  try {
+    const { data: settings } = await supabaseAdmin
+      .from("email_alert_settings")
+      .select("notify_member_on_approval")
+      .eq("id", 1)
+      .maybeSingle();
+
+    if (!settings?.notify_member_on_approval) return;
+
+    const subject = "Welcome to Manitoba Coin Club — Your Members Area Account Is Active!";
+    const apiKey = Deno.env.get("RESEND_API_KEY")?.trim() || "";
+    const fromEmail =
+      Deno.env.get("MCC_FROM_EMAIL")?.trim() || "Manitoba Coin Club <onboarding@resend.dev>";
+
+    if (!apiKey) {
+      await supabaseAdmin.from("email_notifications_log").insert({
+        event_type: "member_account_approved",
+        recipient_email: contactEmail,
+        subject,
+        status: "queued_no_provider",
+        error_message: "RESEND_API_KEY secret is not configured yet in Supabase Edge Function secrets.",
+      });
+      return;
+    }
+
+    const duesNote = paidThroughYear
+      ? `<p>Your annual membership dues are recorded as paid through <strong>${paidThroughYear}</strong>.</p>`
+      : "";
+
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [contactEmail],
+        subject,
+        html: `<p>Hello ${escapeHtml(displayName)},</p><p>Your Manitoba Coin Club Members Area account (<strong>@${escapeHtml(username)}</strong>) is now active! Sign in anytime to read <em>Bison Tales</em>, browse the Club Reference Library, and participate in the Community Bulletin Board.</p>${duesNote}`,
+        text: `Hello ${displayName}, your Manitoba Coin Club Members Area account (@${username}) is now active!${paidThroughYear ? ` Your annual dues are recorded as paid through ${paidThroughYear}.` : ""}`,
+      }),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
+    await supabaseAdmin.from("email_notifications_log").insert({
+      event_type: "member_account_approved",
+      recipient_email: contactEmail,
+      subject,
+      status: res.ok ? "sent" : "failed",
+      provider_message_id: res.ok ? (data?.id ?? null) : null,
+      error_message: res.ok ? null : (data?.message || `HTTP ${res.status}`),
+    });
+  } catch {
+    // Non-blocking alert failure
+  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -182,7 +256,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // =========================================================================
-    // CREATE MEMBER ACCOUNT DIRECTLY (WITH OPTIONAL DUES RECORD)
+    // CREATE MEMBER ACCOUNT DIRECTLY
     // =========================================================================
     if (action === "create") {
       const username =
@@ -293,7 +367,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // =========================================================================
-    // RECORD DUES PAYMENT (ONE-CLICK TREASURER ACTION)
+    // RECORD SINGLE DUES PAYMENT
     // =========================================================================
     if (action === "record_payment") {
       const targetUserId = typeof payload?.userId === "string" ? payload.userId.trim() : "";
@@ -328,7 +402,6 @@ Deno.serve(async (req: Request) => {
           ? payload.paymentMethod.trim().slice(0, 60) || null
           : existingProfile.dues_payment_method;
       const activateAccount = payload?.activateAccount !== false;
-
       const becomingActive = activateAccount && existingProfile.status !== "active";
 
       const { error: updateErr } = await supabaseAdmin
@@ -353,6 +426,16 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: updateErr.message }, 500);
       }
 
+      if (becomingActive) {
+        await notifyMemberActivated(
+          supabaseAdmin,
+          existingProfile.contact_email,
+          existingProfile.display_name,
+          existingProfile.username,
+          parsedPaidYear.value
+        );
+      }
+
       return jsonResponse(
         {
           success: true,
@@ -364,7 +447,81 @@ Deno.serve(async (req: Request) => {
     }
 
     // =========================================================================
-    // RUN ANNUAL UNPAID SUSPENSION CHECK (MANUAL ADMIN TRIGGER OR AUDIT)
+    // BULK RECORD DUES PAYMENT (TREASURER SATURDAY MEETING TIME-SAVER)
+    // =========================================================================
+    if (action === "bulk_record_payment") {
+      const userIds = Array.isArray(payload?.userIds)
+        ? payload.userIds.filter((id: unknown): id is string => typeof id === "string" && id.trim().length > 0)
+        : [];
+      if (userIds.length === 0) {
+        return jsonResponse({ error: "Select at least one member account." }, 400);
+      }
+
+      const parsedPaidYear = parseOptionalYear(payload?.paidThroughYear);
+      if (!parsedPaidYear.valid || parsedPaidYear.value === null) {
+        return jsonResponse({ error: "Please select a valid paid-through year." }, 400);
+      }
+
+      const paymentMethod =
+        typeof payload?.paymentMethod === "string" && payload.paymentMethod.trim()
+          ? payload.paymentMethod.trim().slice(0, 60)
+          : null;
+      const tier =
+        typeof payload?.tier === "string" && payload.tier.trim()
+          ? payload.tier.trim().slice(0, 40)
+          : null;
+      const activateAccounts = payload?.activateAccounts !== false;
+
+      const { data: targets, error: fetchErr } = await supabaseAdmin
+        .from("member_profiles")
+        .select("*")
+        .in("user_id", userIds);
+
+      if (fetchErr) {
+        return jsonResponse({ error: fetchErr.message }, 500);
+      }
+
+      const nowIso = new Date().toISOString();
+      let updatedCount = 0;
+
+      for (const m of targets ?? []) {
+        const becomingActive = activateAccounts && m.status !== "active";
+        const { error: uErr } = await supabaseAdmin
+          .from("member_profiles")
+          .update({
+            dues_paid_through_year: parsedPaidYear.value,
+            dues_tier: tier ?? m.dues_tier,
+            dues_payment_method: paymentMethod ?? m.dues_payment_method,
+            dues_paid_at: nowIso,
+            auto_suspended_for_year: null,
+            status: activateAccounts ? "active" : m.status,
+            approved_at: becomingActive ? (m.approved_at ?? nowIso) : m.approved_at,
+            approved_by: becomingActive ? (m.approved_by ?? caller.id) : m.approved_by,
+          })
+          .eq("user_id", m.user_id);
+
+        if (!uErr) {
+          updatedCount += 1;
+          if (becomingActive) {
+            await notifyMemberActivated(
+              supabaseAdmin,
+              m.contact_email,
+              m.display_name,
+              m.username,
+              parsedPaidYear.value
+            );
+          }
+        }
+      }
+
+      return jsonResponse(
+        { success: true, updatedCount, paidThroughYear: parsedPaidYear.value },
+        200
+      );
+    }
+
+    // =========================================================================
+    // RUN ANNUAL UNPAID SUSPENSION CHECK
     // =========================================================================
     if (action === "run_dues_suspension") {
       const parsedTarget = parseOptionalYear(payload?.targetYear);
@@ -434,7 +591,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // =========================================================================
-    // UPDATE MEMBER ACCOUNT (APPROVE / SUSPEND / EDIT DETAILS / DUES / ROLE)
+    // UPDATE MEMBER ACCOUNT
     // =========================================================================
     if (action === "update") {
       const targetUserId = typeof payload?.userId === "string" ? payload.userId.trim() : "";
@@ -556,9 +713,7 @@ Deno.serve(async (req: Request) => {
 
       const becomingActive = nextStatus === "active" && existingProfile.status !== "active";
       const nextAutoSuspendedYear =
-        nextStatus === "active"
-          ? null
-          : existingProfile.auto_suspended_for_year;
+        nextStatus === "active" ? null : existingProfile.auto_suspended_for_year;
 
       const { error: updateErr } = await supabaseAdmin
         .from("member_profiles")
@@ -614,13 +769,32 @@ Deno.serve(async (req: Request) => {
         nextUsername !== existingProfile.username ||
         nextDisplayName !== existingProfile.display_name
       ) {
-        await supabaseAdmin
-          .from("bulletin_posts")
-          .update({
-            author_username: nextUsername,
-            author_display_name: nextDisplayName,
-          })
-          .eq("author_id", targetUserId);
+        await Promise.all([
+          supabaseAdmin
+            .from("bulletin_posts")
+            .update({
+              author_username: nextUsername,
+              author_display_name: nextDisplayName,
+            })
+            .eq("author_id", targetUserId),
+          supabaseAdmin
+            .from("library_requests")
+            .update({
+              requester_username: nextUsername,
+              requester_display_name: nextDisplayName,
+            })
+            .eq("requester_id", targetUserId),
+        ]);
+      }
+
+      if (becomingActive) {
+        await notifyMemberActivated(
+          supabaseAdmin,
+          nextContactEmail,
+          nextDisplayName,
+          nextUsername,
+          nextPaidYear
+        );
       }
 
       return jsonResponse({ success: true }, 200);

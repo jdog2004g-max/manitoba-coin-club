@@ -12,6 +12,7 @@ const TYPE_LABELS: Record<InquiryType, string> = {
   general: 'General',
   membership: 'Membership',
   coin_show: 'Coin Show',
+  dealer_table: 'Dealer Table',
   appraisal: 'Appraisal',
   other: 'Other',
 };

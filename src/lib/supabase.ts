@@ -131,7 +131,13 @@ export interface ClubDetailsSettings {
   membership_tiers: MembershipTier[];
 }
 
-export type InquiryType = 'general' | 'membership' | 'coin_show' | 'appraisal' | 'other';
+export type InquiryType =
+  | 'general'
+  | 'membership'
+  | 'coin_show'
+  | 'dealer_table'
+  | 'appraisal'
+  | 'other';
 export type InquiryStatus = 'new' | 'read' | 'replied' | 'archived';
 
 export interface Inquiry {
@@ -235,6 +241,125 @@ export const BULLETIN_CATEGORY_LABELS: Record<BulletinCategory, string> = {
   for_sale: 'For Sale / Trade',
   story: 'Collector Story',
 };
+
+export type LibraryCategory =
+  | 'Canadian Coins'
+  | 'Banknotes'
+  | 'Tokens & Medals'
+  | 'World & Ancient'
+  | 'Grading & Reference'
+  | 'Club History & Other';
+
+export const LIBRARY_CATEGORIES: readonly LibraryCategory[] = [
+  'Canadian Coins',
+  'Banknotes',
+  'Tokens & Medals',
+  'World & Ancient',
+  'Grading & Reference',
+  'Club History & Other',
+] as const;
+
+export type LibraryBookStatus = 'available' | 'reserved' | 'checked_out' | 'reference_only';
+
+export interface LibraryBook {
+  id: number;
+  title: string;
+  author: string | null;
+  category: LibraryCategory;
+  edition_year: string | null;
+  call_number: string | null;
+  notes: string | null;
+  status: LibraryBookStatus;
+  checked_out_to_user_id: string | null;
+  checked_out_to_name: string | null;
+  due_back_label: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type LibraryRequestStatus = 'requested' | 'packed' | 'checked_out' | 'returned' | 'cancelled';
+
+export interface LibraryRequest {
+  id: number;
+  book_id: number;
+  requester_id: string;
+  requester_username: string;
+  requester_display_name: string;
+  target_meeting_label: string | null;
+  member_note: string | null;
+  status: LibraryRequestStatus;
+  admin_notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ShowDealer {
+  id: number;
+  event_id: number | null;
+  dealer_name: string;
+  table_label: string | null;
+  specialties: string;
+  location_origin: string | null;
+  website_or_contact: string | null;
+  sort_order: number;
+  is_published: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type GalleryCategory =
+  | 'Coin Show'
+  | 'Exhibits & Displays'
+  | 'Meetings & Speakers'
+  | 'Awards & Recognition'
+  | 'Youth & Community';
+
+export const GALLERY_CATEGORIES: readonly GalleryCategory[] = [
+  'Coin Show',
+  'Exhibits & Displays',
+  'Meetings & Speakers',
+  'Awards & Recognition',
+  'Youth & Community',
+] as const;
+
+export interface GalleryPhoto {
+  id: number;
+  title: string;
+  category: GalleryCategory;
+  caption: string | null;
+  photo_date_label: string | null;
+  photographer_credit: string | null;
+  image_url: string;
+  storage_path: string | null;
+  sort_order: number;
+  is_published: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmailAlertSettings {
+  id: number;
+  admin_alert_email: string;
+  notify_admin_on_inquiry: boolean;
+  notify_admin_on_signup: boolean;
+  notify_admin_on_bulletin: boolean;
+  notify_admin_on_library_request: boolean;
+  notify_member_on_approval: boolean;
+  notify_member_on_bulletin_decision: boolean;
+  enable_dec_renewal_reminders: boolean;
+  updated_at?: string;
+}
+
+export interface EmailNotificationLog {
+  id: number;
+  event_type: string;
+  recipient_email: string;
+  subject: string;
+  status: 'sent' | 'queued_no_provider' | 'failed';
+  provider_message_id: string | null;
+  error_message: string | null;
+  created_at: string;
+}
 
 const supabaseUrl = (import.meta.env.PUBLIC_SUPABASE_URL || '').trim();
 const supabaseKey = (

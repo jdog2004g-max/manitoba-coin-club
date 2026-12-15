@@ -17,6 +17,7 @@ import { withBase } from '@/lib/paths';
 import {
   BULLETIN_CATEGORY_LABELS,
   getSupabaseClient,
+  invokeEdgeFunction,
   type BulletinCategory,
   type BulletinPost,
   type BulletinQuota,
@@ -294,25 +295,36 @@ export default function MemberBulletinBoard({
       }
 
       // 2. Insert post (server trigger enforces pending status, 14-day default, and 3/week cap)
-      const { error: insertErr } = await supabase.from('bulletin_posts').insert({
-        author_id: userId,
-        author_username: profile?.username ?? 'member',
-        author_display_name: profile?.display_name ?? 'MCC Member',
-        category,
-        title: title.trim(),
-        body: body.trim(),
-        price_label: priceLabel.trim() || null,
-        contact_info: contactInfo.trim(),
-        photo_paths: uploadedPaths,
-        status: 'pending',
-        duration_days: 14,
-      });
+      const { data: insertedPost, error: insertErr } = await supabase
+        .from('bulletin_posts')
+        .insert({
+          author_id: userId,
+          author_username: profile?.username ?? 'member',
+          author_display_name: profile?.display_name ?? 'MCC Member',
+          category,
+          title: title.trim(),
+          body: body.trim(),
+          price_label: priceLabel.trim() || null,
+          contact_info: contactInfo.trim(),
+          photo_paths: uploadedPaths,
+          status: 'pending',
+          duration_days: 14,
+        })
+        .select('id')
+        .single();
 
       if (insertErr) {
         if (uploadedPaths.length > 0) {
           await supabase.storage.from('bulletin-photos').remove(uploadedPaths);
         }
         throw new Error(insertErr.message);
+      }
+
+      if (insertedPost?.id) {
+        invokeEdgeFunction(supabase, 'send-club-email', {
+          action: 'new_bulletin_post',
+          postId: insertedPost.id,
+        }).catch(() => {});
       }
 
       setTitle('');

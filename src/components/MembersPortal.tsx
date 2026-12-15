@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
 import {
+  BookMarked,
   BookOpen,
   Clock,
   Download,
@@ -13,13 +14,16 @@ import {
   MessageSquare,
   RefreshCw,
   Search,
+  Settings,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   UserPlus,
   X,
 } from 'lucide-react';
+import MemberAccountSettingsModal from '@/components/MemberAccountSettingsModal';
 import MemberBulletinBoard from '@/components/MemberBulletinBoard';
+import MemberLibraryTab from '@/components/MemberLibraryTab';
 import { CLUB_INFO } from '@/data/clubData';
 import { formatBytes, formatMonthYear, formatShortDate, MONTH_NAMES } from '@/lib/dates';
 import { withBase } from '@/lib/paths';
@@ -36,7 +40,7 @@ import {
   type Newsletter,
 } from '@/lib/supabase';
 
-type PortalTab = 'newsletters' | 'bulletin' | 'notices' | 'documents';
+type PortalTab = 'newsletters' | 'bulletin' | 'library' | 'notices' | 'documents';
 type AuthMode = 'login' | 'signup';
 type DocFilter = 'all' | MemberDocument['category'];
 
@@ -78,6 +82,7 @@ export default function MembersPortal() {
 
   // Portal data state
   const [activeTab, setActiveTab] = useState<PortalTab>('newsletters');
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [newsletters, setNewsletters] = useState<Newsletter[]>([]);
@@ -461,7 +466,7 @@ export default function MembersPortal() {
   }, [documents, docFilter, docSearchQuery]);
 
   function handleTabKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    const tabs: PortalTab[] = ['newsletters', 'bulletin', 'notices', 'documents'];
+    const tabs: PortalTab[] = ['newsletters', 'bulletin', 'library', 'notices', 'documents'];
     const idx = tabs.indexOf(activeTab);
     if (e.key === 'ArrowRight') {
       e.preventDefault();
@@ -1065,6 +1070,14 @@ export default function MembersPortal() {
           )}
           <button
             type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-1.5 rounded-md border border-parchment-300 bg-white text-sm font-semibold text-navy-900 hover:bg-parchment-100 cursor-pointer"
+          >
+            <Settings className="w-4 h-4" aria-hidden="true" />
+            Account Settings
+          </button>
+          <button
+            type="button"
             onClick={handleSignOut}
             className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-1.5 rounded-md border border-parchment-300 bg-white text-sm font-semibold text-navy-900 hover:bg-parchment-100 cursor-pointer"
           >
@@ -1127,6 +1140,24 @@ export default function MembersPortal() {
         >
           <MessageSquare className="w-4 h-4" aria-hidden="true" />
           Community Bulletin Board
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          id="tab-library"
+          aria-selected={activeTab === 'library'}
+          aria-controls="panel-library"
+          tabIndex={activeTab === 'library' ? 0 : -1}
+          onClick={() => setActiveTab('library')}
+          className={`inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-md text-sm font-bold cursor-pointer border transition-colors ${
+            activeTab === 'library'
+              ? 'bg-navy-900 text-white border-navy-900'
+              : 'bg-white text-navy-900 border-parchment-300 hover:bg-parchment-100'
+          }`}
+        >
+          <BookMarked className="w-4 h-4" aria-hidden="true" />
+          Club Library
         </button>
 
         <button
@@ -1465,6 +1496,16 @@ export default function MembersPortal() {
             )}
           </section>
 
+          {/* TAB 1c: CLUB REFERENCE LIBRARY */}
+          <section
+            id="panel-library"
+            role="tabpanel"
+            aria-labelledby="tab-library"
+            hidden={activeTab !== 'library'}
+          >
+            {userId && <MemberLibraryTab userId={userId} profile={profile} />}
+          </section>
+
           {/* TAB 2: MEMBER NOTICES */}
           <section
             id="panel-notices"
@@ -1667,6 +1708,14 @@ export default function MembersPortal() {
           </section>
         </>
       )}
+
+      {/* Self-Service Account Settings Modal (<dialog>) */}
+      <MemberAccountSettingsModal
+        open={settingsOpen}
+        profile={profile}
+        onClose={() => setSettingsOpen(false)}
+        onProfileUpdated={syncSessionState}
+      />
 
       {/* Native PDF Preview Modal (<dialog>) */}
       <dialog

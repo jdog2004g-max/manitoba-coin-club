@@ -12,6 +12,7 @@ import { formatShortDate } from '@/lib/dates';
 import {
   BULLETIN_CATEGORY_LABELS,
   getSupabaseClient,
+  invokeEdgeFunction,
   type BulletinCategory,
   type BulletinPost,
 } from '@/lib/supabase';
@@ -156,6 +157,13 @@ export default function BulletinModerationTab({
       return;
     }
 
+    if (post.status !== 'approved') {
+      invokeEdgeFunction(supabase, 'send-club-email', {
+        action: 'bulletin_decision',
+        postId: post.id,
+      }).catch(() => {});
+    }
+
     onNotify(
       'success',
       `"${post.title}" is now live on the Bulletin Board until ${formatShortDate(expiresIso)}.`
@@ -184,6 +192,11 @@ export default function BulletinModerationTab({
       onNotify('error', `Could not reject post: ${error.message}`);
       return;
     }
+
+    invokeEdgeFunction(supabase, 'send-club-email', {
+      action: 'bulletin_decision',
+      postId: post.id,
+    }).catch(() => {});
 
     onNotify('success', `Marked "${post.title}" as not approved.`);
     await onRefresh();

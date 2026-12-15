@@ -1,7 +1,10 @@
 import { useEffect, useId, useMemo, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
 import {
+  BellRing,
+  BookMarked,
   BookOpen,
   Calendar,
+  Camera,
   ExternalLink,
   Eye,
   EyeOff,
@@ -24,7 +27,11 @@ import {
 } from 'lucide-react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import BulletinModerationTab from '@/components/admin/BulletinModerationTab';
+import DealersManager from '@/components/admin/DealersManager';
+import EmailAlertsTab from '@/components/admin/EmailAlertsTab';
+import GalleryTab from '@/components/admin/GalleryTab';
 import InquiriesTab from '@/components/admin/InquiriesTab';
+import LibraryTab from '@/components/admin/LibraryTab';
 import MembersTab from '@/components/admin/MembersTab';
 import SiteContentTab from '@/components/admin/SiteContentTab';
 import { CLUB_INFO, DEFAULT_BOARD_MEMBERS, DEFAULT_CLUB_DETAILS } from '@/data/clubData';
@@ -45,25 +52,46 @@ import {
   type ClubDetailsSettings,
   type ClubEvent,
   type DuesEnforcementRun,
+  type EmailAlertSettings,
+  type EmailNotificationLog,
+  type GalleryPhoto,
   type Inquiry,
+  type LibraryBook,
+  type LibraryRequest,
   type ManagedMember,
   type Meeting,
   type MemberDocument,
   type Newsletter,
   type ResourceCategoryName,
   type ResourceItem,
+  type ShowDealer,
 } from '@/lib/supabase';
 
 type AdminTab =
   | 'newsletters'
   | 'bulletin'
   | 'members'
+  | 'library'
   | 'meetings'
+  | 'gallery'
   | 'notices'
   | 'inbox'
+  | 'emails'
   | 'resources'
   | 'content'
   | 'board';
+
+const DEFAULT_EMAIL_SETTINGS: EmailAlertSettings = {
+  id: 1,
+  admin_alert_email: '',
+  notify_admin_on_inquiry: true,
+  notify_admin_on_signup: true,
+  notify_admin_on_bulletin: true,
+  notify_admin_on_library_request: true,
+  notify_member_on_approval: true,
+  notify_member_on_bulletin_decision: true,
+  enable_dec_renewal_reminders: true,
+};
 
 interface PendingDelete {
   title: string;
@@ -114,6 +142,16 @@ export default function AdminPortal() {
     getCurrentWinnipegYear()
   );
   const [bulletinPosts, setBulletinPosts] = useState<BulletinPost[]>([]);
+  const [libraryBooks, setLibraryBooks] = useState<LibraryBook[]>([]);
+  const [libraryRequests, setLibraryRequests] = useState<LibraryRequest[]>([]);
+  const [showDealers, setShowDealers] = useState<ShowDealer[]>([]);
+  const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhoto[]>([]);
+  const [emailSettings, setEmailSettings] = useState<EmailAlertSettings>(DEFAULT_EMAIL_SETTINGS);
+  const [emailLogs, setEmailLogs] = useState<EmailNotificationLog[]>([]);
+  const [emailProviderConfigured, setEmailProviderConfigured] = useState(false);
+  const [emailFromAddress, setEmailFromAddress] = useState(
+    'Manitoba Coin Club <onboarding@resend.dev>'
+  );
   const [clubDetails, setClubDetails] = useState<ClubDetailsSettings>(DEFAULT_CLUB_DETAILS);
   const [boardMembers, setBoardMembers] = useState<BoardMember[]>(DEFAULT_BOARD_MEMBERS);
 
@@ -211,6 +249,11 @@ export default function AdminPortal() {
       inqRes,
       bulletinRes,
       membersRes,
+      booksRes,
+      libReqRes,
+      dealersRes,
+      galleryRes,
+      emailStatusRes,
       boardRes,
       detailsRes,
     ] = await Promise.all([
@@ -250,6 +293,30 @@ export default function AdminPortal() {
       }>(supabase, 'manage-members', {
         action: 'list',
       }),
+      supabase
+        .from('library_books')
+        .select('*')
+        .order('category', { ascending: true })
+        .order('title', { ascending: true }),
+      supabase.from('library_requests').select('*').order('created_at', { ascending: false }),
+      supabase
+        .from('show_dealers')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('dealer_name', { ascending: true }),
+      supabase
+        .from('gallery_photos')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: false }),
+      invokeEdgeFunction<{
+        providerConfigured?: boolean;
+        fromEmail?: string;
+        settings?: EmailAlertSettings;
+        logs?: EmailNotificationLog[];
+      }>(supabase, 'send-club-email', {
+        action: 'status',
+      }),
       supabase.from('site_settings').select('value').eq('key', 'board_members').maybeSingle(),
       supabase.from('site_settings').select('value').eq('key', 'club_details').maybeSingle(),
     ]);
@@ -262,6 +329,27 @@ export default function AdminPortal() {
     if (!resRes.error) setResources((resRes.data as ResourceItem[]) ?? []);
     if (!inqRes.error) setInquiries((inqRes.data as Inquiry[]) ?? []);
     if (!bulletinRes.error) setBulletinPosts((bulletinRes.data as BulletinPost[]) ?? []);
+    if (!booksRes.error) setLibraryBooks((booksRes.data as LibraryBook[]) ?? []);
+    if (!libReqRes.error) setLibraryRequests((libReqRes.data as LibraryRequest[]) ?? []);
+    if (!dealersRes.error) setShowDealers((dealersRes.data as ShowDealer[]) ?? []);
+    if (!galleryRes.error) setGalleryPhotos((galleryRes.data as GalleryPhoto[]) ?? []);
+    if (!emailStatusRes.error && emailStatusRes.data) {
+      if (typeof emailStatusRes.data.providerConfigured === 'boolean') {
+        setEmailProviderConfigured(emailStatusRes.data.providerConfigured);
+      }
+      if (typeof emailStatusRes.data.fromEmail === 'string' && emailStatusRes.data.fromEmail) {
+        setEmailFromAddress(emailStatusRes.data.fromEmail);
+      }
+      if (emailStatusRes.data.settings) {
+        setEmailSettings({
+          ...DEFAULT_EMAIL_SETTINGS,
+          ...emailStatusRes.data.settings,
+        });
+      }
+      if (Array.isArray(emailStatusRes.data.logs)) {
+        setEmailLogs(emailStatusRes.data.logs);
+      }
+    }
     if (!membersRes.error && membersRes.data) {
       if (Array.isArray(membersRes.data.members)) {
         setMembers(membersRes.data.members);
@@ -970,6 +1058,11 @@ export default function AdminPortal() {
     [bulletinPosts]
   );
 
+  const pendingLibraryRequestsCount = useMemo(
+    () => libraryRequests.filter((r) => r.status === 'requested').length,
+    [libraryRequests]
+  );
+
   function requestDeleteInquiry(item: Inquiry) {
     setPendingDelete({
       title: 'Delete Inquiry?',
@@ -1030,14 +1123,74 @@ export default function AdminPortal() {
     });
   }
 
+  function requestDeleteLibraryBook(book: LibraryBook) {
+    setPendingDelete({
+      title: 'Delete Library Book?',
+      message: `Remove "${book.title}" and any associated borrow requests from the Club Reference Library?`,
+      onConfirm: async () => {
+        const supabase = getSupabaseClient();
+        if (!supabase) return;
+        const { error } = await supabase.from('library_books').delete().eq('id', book.id);
+        if (error) {
+          notify('error', `Could not delete library book: ${error.message}`);
+          return;
+        }
+        notify('success', `Deleted library book "${book.title}".`);
+        await refreshAllData();
+      },
+    });
+  }
+
+  function requestDeleteShowDealer(dealer: ShowDealer) {
+    setPendingDelete({
+      title: 'Remove Participating Dealer?',
+      message: `Remove "${dealer.dealer_name}" from the Annual Coin Show participating dealers directory?`,
+      onConfirm: async () => {
+        const supabase = getSupabaseClient();
+        if (!supabase) return;
+        const { error } = await supabase.from('show_dealers').delete().eq('id', dealer.id);
+        if (error) {
+          notify('error', `Could not remove dealer: ${error.message}`);
+          return;
+        }
+        notify('success', `Removed dealer "${dealer.dealer_name}".`);
+        await refreshAllData();
+      },
+    });
+  }
+
+  function requestDeleteGalleryPhoto(photo: GalleryPhoto) {
+    setPendingDelete({
+      title: 'Delete Gallery Photo?',
+      message: `Permanently delete "${photo.title}" from the public Club Photo Gallery?`,
+      onConfirm: async () => {
+        const supabase = getSupabaseClient();
+        if (!supabase) return;
+        const { error } = await supabase.from('gallery_photos').delete().eq('id', photo.id);
+        if (error) {
+          notify('error', `Could not delete gallery photo: ${error.message}`);
+          return;
+        }
+        if (photo.storage_path) {
+          await supabase.storage.from('public-assets').remove([photo.storage_path]);
+        }
+        notify('success', `Deleted gallery photo "${photo.title}".`);
+        await refreshAllData();
+      },
+    });
+  }
+
   function handleTabKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     const tabs: AdminTab[] = [
       'newsletters',
       'bulletin',
       'members',
+      'library',
       'meetings',
+      'gallery',
       'notices',
       'inbox',
+      'emails',
       'resources',
       'content',
       'board',
@@ -1312,9 +1465,17 @@ export default function AdminPortal() {
               badge: pendingBulletinCount,
             },
             { id: 'members', label: 'Members', Icon: UserCheck, badge: pendingMembersCount },
+            {
+              id: 'library',
+              label: 'Club Library',
+              Icon: BookMarked,
+              badge: pendingLibraryRequestsCount,
+            },
             { id: 'meetings', label: 'Meetings & Coin Show', Icon: Calendar, badge: 0 },
+            { id: 'gallery', label: 'Photo Gallery', Icon: Camera, badge: 0 },
             { id: 'notices', label: 'Notices & Member Docs', Icon: Megaphone, badge: 0 },
             { id: 'inbox', label: 'Inbox', Icon: Inbox, badge: newInquiriesCount },
+            { id: 'emails', label: 'Email Alerts', Icon: BellRing, badge: 0 },
             { id: 'resources', label: 'Resources', Icon: Link2, badge: 0 },
             { id: 'content', label: 'Site Content & Media', Icon: SlidersHorizontal, badge: 0 },
             { id: 'board', label: 'Executive Board', Icon: Users, badge: 0 },
@@ -1541,6 +1702,22 @@ export default function AdminPortal() {
           onNotify={notify}
           onRefresh={refreshAllData}
           onRequestDelete={requestDeleteMember}
+        />
+      </section>
+
+      {/* PANEL 1d: CLUB REFERENCE LIBRARY */}
+      <section
+        id="admin-panel-library"
+        role="tabpanel"
+        aria-labelledby="admin-tab-library"
+        hidden={activeTab !== 'library'}
+      >
+        <LibraryTab
+          books={libraryBooks}
+          requests={libraryRequests}
+          onNotify={notify}
+          onRefresh={refreshAllData}
+          onRequestDeleteBook={requestDeleteLibraryBook}
         />
       </section>
 
@@ -2044,6 +2221,31 @@ export default function AdminPortal() {
             </ul>
           </div>
         </div>
+
+        {/* Participating Coin Show Dealers Directory */}
+        <div className="pt-4 border-t border-parchment-200">
+          <DealersManager
+            dealers={showDealers}
+            onNotify={notify}
+            onRefresh={refreshAllData}
+            onRequestDeleteDealer={requestDeleteShowDealer}
+          />
+        </div>
+      </section>
+
+      {/* PANEL 2b: PHOTO GALLERY */}
+      <section
+        id="admin-panel-gallery"
+        role="tabpanel"
+        aria-labelledby="admin-tab-gallery"
+        hidden={activeTab !== 'gallery'}
+      >
+        <GalleryTab
+          photos={galleryPhotos}
+          onNotify={notify}
+          onRefresh={refreshAllData}
+          onRequestDeletePhoto={requestDeleteGalleryPhoto}
+        />
       </section>
 
       {/* PANEL 3: ANNOUNCEMENTS & MEMBER DOCS */}
@@ -2344,6 +2546,26 @@ export default function AdminPortal() {
           onNotify={notify}
           onRefresh={refreshAllData}
           onRequestDelete={requestDeleteInquiry}
+        />
+      </section>
+
+      {/* PANEL 3c: EMAIL ALERTS & RENEWAL REMINDERS */}
+      <section
+        id="admin-panel-emails"
+        role="tabpanel"
+        aria-labelledby="admin-tab-emails"
+        hidden={activeTab !== 'emails'}
+      >
+        <EmailAlertsTab
+          settings={emailSettings}
+          providerConfigured={emailProviderConfigured}
+          fromEmail={emailFromAddress}
+          logs={emailLogs}
+          members={members}
+          currentWinnipegYear={currentWinnipegYear}
+          onChange={setEmailSettings}
+          onNotify={notify}
+          onRefresh={refreshAllData}
         />
       </section>
 
