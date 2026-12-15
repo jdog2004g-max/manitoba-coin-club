@@ -64,6 +64,45 @@ const DEFAULT_SETTINGS: AlertSettings = {
   enable_dec_renewal_reminders: true,
 };
 
+function formatFromEmail(raw: string | undefined): string {
+  const val = raw?.trim() || "";
+  if (!val) return "Manitoba Coin Club <onboarding@resend.dev>";
+  if (val.includes("<") && val.includes(">")) return val;
+  return `Manitoba Coin Club <${val}>`;
+}
+
+function getContactFormUrl(): string {
+  const base = (
+    Deno.env.get("MCC_SITE_URL")?.trim() ||
+    "https://jdog2004g-max.github.io/manitoba-coin-club"
+  ).replace(/\/+$/, "");
+  return `${base}/about#contact`;
+}
+
+function withNoReplyFooter(htmlBody: string, textBody: string): { html: string; text: string } {
+  const contactUrl = getContactFormUrl();
+  const safeUrl = escapeHtml(contactUrl);
+  const html = `
+    <div style="font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1c2733;font-size:15px;line-height:1.6;max-width:600px;">
+      ${htmlBody}
+      <div style="margin-top:24px;padding:14px 16px;background:#f9f7f2;border:1px solid #e4dccb;border-left:4px solid #825d1a;border-radius:6px;font-size:13px;line-height:1.55;color:#334150;">
+        <p style="margin:0 0 6px 0;font-weight:700;color:#102136;">Please do not reply to this automated email.</p>
+        <p style="margin:0;">
+          This no-reply address is not monitored. Instead, please email
+          <a href="mailto:coins@jacksongordon.ca" style="color:#6b4c14;font-weight:600;">coins@jacksongordon.ca</a>,
+          <a href="mailto:president@manitobacoinclub.org" style="color:#6b4c14;font-weight:600;">president@manitobacoinclub.org</a>,
+          or reach us via our
+          <a href="${safeUrl}" style="color:#102136;font-weight:700;">online Contact Form</a>.
+        </p>
+      </div>
+    </div>
+  `.trim();
+
+  const text = `${textBody.trim()}\n\n---\nPlease do not reply to this automated email — this no-reply address is not monitored.\nInstead, please email coins@jacksongordon.ca, president@manitobacoinclub.org, or use our Contact Form:\n${contactUrl}`;
+
+  return { html, text };
+}
+
 async function deliverEmail(
   supabaseAdmin: ReturnType<typeof createClient>,
   params: {
@@ -75,8 +114,8 @@ async function deliverEmail(
   }
 ): Promise<{ status: "sent" | "queued_no_provider" | "failed"; error?: string; id?: string }> {
   const apiKey = Deno.env.get("RESEND_API_KEY")?.trim() || "";
-  const fromEmail =
-    Deno.env.get("MCC_FROM_EMAIL")?.trim() || "Manitoba Coin Club <onboarding@resend.dev>";
+  const fromEmail = formatFromEmail(Deno.env.get("MCC_FROM_EMAIL"));
+  const formatted = withNoReplyFooter(params.html, params.text);
 
   if (!apiKey) {
     await supabaseAdmin.from("email_notifications_log").insert({
@@ -100,8 +139,8 @@ async function deliverEmail(
         from: fromEmail,
         to: [params.to],
         subject: params.subject,
-        html: params.html,
-        text: params.text,
+        html: formatted.html,
+        text: formatted.text,
       }),
     });
 
@@ -174,8 +213,7 @@ Deno.serve(async (req: Request) => {
     };
 
     const providerConfigured = Boolean(Deno.env.get("RESEND_API_KEY")?.trim());
-    const fromEmail =
-      Deno.env.get("MCC_FROM_EMAIL")?.trim() || "Manitoba Coin Club <onboarding@resend.dev>";
+    const fromEmail = formatFromEmail(Deno.env.get("MCC_FROM_EMAIL"));
 
     async function getCallerAuth(): Promise<{
       userId: string | null;

@@ -51,6 +51,21 @@ function parseOptionalYear(raw: unknown): { provided: boolean; value: number | n
   return { provided: true, value: num, valid: true };
 }
 
+function formatFromEmail(raw: string | undefined): string {
+  const val = raw?.trim() || "";
+  if (!val) return "Manitoba Coin Club <onboarding@resend.dev>";
+  if (val.includes("<") && val.includes(">")) return val;
+  return `Manitoba Coin Club <${val}>`;
+}
+
+function getContactFormUrl(): string {
+  const base = (
+    Deno.env.get("MCC_SITE_URL")?.trim() ||
+    "https://jdog2004g-max.github.io/manitoba-coin-club"
+  ).replace(/\/+$/, "");
+  return `${base}/about#contact`;
+}
+
 async function notifyMemberActivated(
   supabaseAdmin: ReturnType<typeof createClient>,
   contactEmail: string | null,
@@ -70,8 +85,9 @@ async function notifyMemberActivated(
 
     const subject = "Welcome to Manitoba Coin Club — Your Members Area Account Is Active!";
     const apiKey = Deno.env.get("RESEND_API_KEY")?.trim() || "";
-    const fromEmail =
-      Deno.env.get("MCC_FROM_EMAIL")?.trim() || "Manitoba Coin Club <onboarding@resend.dev>";
+    const fromEmail = formatFromEmail(Deno.env.get("MCC_FROM_EMAIL"));
+    const contactUrl = getContactFormUrl();
+    const safeContactUrl = escapeHtml(contactUrl);
 
     if (!apiKey) {
       await supabaseAdmin.from("email_notifications_log").insert({
@@ -88,6 +104,26 @@ async function notifyMemberActivated(
       ? `<p>Your annual membership dues are recorded as paid through <strong>${paidThroughYear}</strong>.</p>`
       : "";
 
+    const html = `
+      <div style="font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1c2733;font-size:15px;line-height:1.6;max-width:600px;">
+        <p>Hello ${escapeHtml(displayName)},</p>
+        <p>Your Manitoba Coin Club Members Area account (<strong>@${escapeHtml(username)}</strong>) is now active! Sign in anytime to read <em>Bison Tales</em>, browse the Club Reference Library, and participate in the Community Bulletin Board.</p>
+        ${duesNote}
+        <div style="margin-top:24px;padding:14px 16px;background:#f9f7f2;border:1px solid #e4dccb;border-left:4px solid #825d1a;border-radius:6px;font-size:13px;line-height:1.55;color:#334150;">
+          <p style="margin:0 0 6px 0;font-weight:700;color:#102136;">Please do not reply to this automated email.</p>
+          <p style="margin:0;">
+            This no-reply address is not monitored. Instead, please email
+            <a href="mailto:coins@jacksongordon.ca" style="color:#6b4c14;font-weight:600;">coins@jacksongordon.ca</a>,
+            <a href="mailto:president@manitobacoinclub.org" style="color:#6b4c14;font-weight:600;">president@manitobacoinclub.org</a>,
+            or reach us via our
+            <a href="${safeContactUrl}" style="color:#102136;font-weight:700;">online Contact Form</a>.
+          </p>
+        </div>
+      </div>
+    `.trim();
+
+    const text = `Hello ${displayName}, your Manitoba Coin Club Members Area account (@${username}) is now active!${paidThroughYear ? ` Your annual dues are recorded as paid through ${paidThroughYear}.` : ""}\n\n---\nPlease do not reply to this automated email — this no-reply address is not monitored.\nInstead, please email coins@jacksongordon.ca, president@manitobacoinclub.org, or use our Contact Form:\n${contactUrl}`;
+
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
@@ -98,8 +134,8 @@ async function notifyMemberActivated(
         from: fromEmail,
         to: [contactEmail],
         subject,
-        html: `<p>Hello ${escapeHtml(displayName)},</p><p>Your Manitoba Coin Club Members Area account (<strong>@${escapeHtml(username)}</strong>) is now active! Sign in anytime to read <em>Bison Tales</em>, browse the Club Reference Library, and participate in the Community Bulletin Board.</p>${duesNote}`,
-        text: `Hello ${displayName}, your Manitoba Coin Club Members Area account (@${username}) is now active!${paidThroughYear ? ` Your annual dues are recorded as paid through ${paidThroughYear}.` : ""}`,
+        html,
+        text,
       }),
     });
 
