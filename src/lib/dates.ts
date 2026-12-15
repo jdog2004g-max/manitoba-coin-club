@@ -14,10 +14,16 @@ export const MONTH_NAMES = [
 ] as const;
 
 /**
- * Parse a YYYY-MM-DD date string in local calendar terms without UTC timezone shift.
+ * Parse a YYYY-MM-DD date string in local calendar terms without UTC timezone shift,
+ * or parse a full ISO timestamp cleanly in the viewer's local timezone.
  */
 export function parseLocalDate(isoDate: string): Date {
-  const [year, month, day] = isoDate.split('-').map(Number);
+  if (!isoDate) return new Date(NaN);
+  if (isoDate.includes('T') || isoDate.includes(' ')) {
+    const parsed = new Date(isoDate);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  const [year, month, day] = isoDate.slice(0, 10).split('-').map(Number);
   return new Date(year, (month || 1) - 1, day || 1);
 }
 
