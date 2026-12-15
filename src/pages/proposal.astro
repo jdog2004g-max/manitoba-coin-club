@@ -1,0 +1,105 @@
+---
+import '@/styles/global.css';
+import ExecutiveProposalDeck from '@/components/ExecutiveProposalDeck';
+import { withBase } from '@/lib/paths';
+---
+
+<!doctype html>
+<html lang="en-CA">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Executive Board Website Proposal | Manitoba Coin Club</title>
+    <meta
+      name="description"
+      content="Executive Board presentation proposing the transition from the legacy Manitoba Coin Club website to our modern, accessible, zero-cost platform."
+    />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" type="image/png" sizes="64x64" href={withBase('/favicon.png')} />
+    <meta name="theme-color" content="#0b1726" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&family=Source+Sans+3:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <style is:global>
+      html,
+      body {
+        overflow-x: clip;
+      }
+      .proposal-track {
+        overscroll-behavior-x: contain;
+        touch-action: manipulation;
+        scrollbar-width: none;
+      }
+      .proposal-track::-webkit-scrollbar {
+        display: none;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .proposal-track {
+          scroll-behavior: smooth;
+        }
+      }
+
+      /* 16:9 Widescreen Print-to-PDF Export (1 slide per landscape page) */
+      @media print {
+        @page {
+          size: 13.333in 7.5in landscape;
+          margin: 0;
+        }
+
+        html,
+        body,
+        .proposal-shell,
+        main {
+          background: #ffffff !important;
+          padding: 0 !important;
+          margin: 0 !important;
+          min-height: 0 !important;
+          height: auto !important;
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+        }
+
+        .proposal-carousel {
+          max-width: none !important;
+          margin: 0 !important;
+        }
+
+        .proposal-track {
+          display: block !important;
+          overflow: visible !important;
+          border: 0 !important;
+          border-radius: 0 !important;
+          box-shadow: none !important;
+        }
+
+        .proposal-slide {
+          width: 13.333in !important;
+          height: 7.5in !important;
+          min-height: 7.5in !important;
+          max-height: 7.5in !important;
+          overflow: hidden !important;
+          page-break-after: always;
+          break-after: page;
+          page-break-inside: avoid;
+          break-inside: avoid;
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+        }
+
+        .proposal-slide:last-child {
+          page-break-after: auto;
+          break-after: auto;
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-navy-950 text-ink-900">
+    <a href="#main-content" class="skip-link visually-hidden">Skip to presentation slides</a>
+    <ExecutiveProposalDeck client:load />
+  </body>
+</html>
