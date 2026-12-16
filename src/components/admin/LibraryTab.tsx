@@ -1,5 +1,5 @@
 import { useMemo, useState, type SyntheticEvent } from 'react';
-import { BookMarked, CheckCircle2, PackageCheck, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { BookMarked, CheckCircle2, PackageCheck, Pencil, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { formatShortDate } from '@/lib/dates';
 import {
   getSupabaseClient,
@@ -44,12 +44,18 @@ export default function LibraryTab({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
-  const [category, setCategory] = useState<LibraryCategory>('Canadian Coins');
+  const [category, setCategory] = useState<LibraryCategory>('Numismatic History');
   const [editionYear, setEditionYear] = useState('');
+  const [format, setFormat] = useState('');
+  const [pages, setPages] = useState('');
+  const [isbn, setIsbn] = useState('');
   const [callNumber, setCallNumber] = useState('');
   const [status, setStatus] = useState<LibraryBookStatus>('available');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogCategoryFilter, setCatalogCategoryFilter] = useState<'All' | LibraryCategory>('All');
 
   const [busyReqId, setBusyReqId] = useState<number | null>(null);
   const [reqNoteDrafts, setReqNoteDrafts] = useState<Record<number, string>>({});
@@ -59,6 +65,23 @@ export default function LibraryTab({
     for (const b of books) map.set(b.id, b);
     return map;
   }, [books]);
+
+  const filteredCatalog = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    return books.filter((b) => {
+      if (catalogCategoryFilter !== 'All' && b.category !== catalogCategoryFilter) return false;
+      if (!q) return true;
+      return (
+        b.title.toLowerCase().includes(q) ||
+        (b.author && b.author.toLowerCase().includes(q)) ||
+        (b.edition_year && b.edition_year.toLowerCase().includes(q)) ||
+        (b.format && b.format.toLowerCase().includes(q)) ||
+        (b.isbn && b.isbn.toLowerCase().includes(q)) ||
+        (b.call_number && b.call_number.toLowerCase().includes(q)) ||
+        (b.notes && b.notes.toLowerCase().includes(q))
+      );
+    });
+  }, [books, catalogSearch, catalogCategoryFilter]);
 
   const activeRequests = useMemo(
     () => requests.filter((r) => ['requested', 'packed', 'checked_out'].includes(r.status)),
@@ -71,6 +94,9 @@ export default function LibraryTab({
     setAuthor(book.author ?? '');
     setCategory(book.category);
     setEditionYear(book.edition_year ?? '');
+    setFormat(book.format ?? '');
+    setPages(book.pages ? String(book.pages) : '');
+    setIsbn(book.isbn ?? '');
     setCallNumber(book.call_number ?? '');
     setStatus(book.status);
     setNotes(book.notes ?? '');
@@ -80,8 +106,11 @@ export default function LibraryTab({
     setEditingId(null);
     setTitle('');
     setAuthor('');
-    setCategory('Canadian Coins');
+    setCategory('Numismatic History');
     setEditionYear('');
+    setFormat('');
+    setPages('');
+    setIsbn('');
     setCallNumber('');
     setStatus('available');
     setNotes('');
@@ -92,12 +121,21 @@ export default function LibraryTab({
     const supabase = getSupabaseClient();
     if (!supabase) return;
 
+    const parsedPages = pages.trim() ? Number.parseInt(pages.trim(), 10) : null;
+    if (parsedPages !== null && (Number.isNaN(parsedPages) || parsedPages < 1 || parsedPages > 20000)) {
+      onNotify('error', 'Pages must be a valid positive number (or leave blank).');
+      return;
+    }
+
     setSaving(true);
     const payload = {
       title: title.trim(),
       author: author.trim() || null,
       category,
       edition_year: editionYear.trim() || null,
+      format: format.trim() || null,
+      pages: parsedPages,
+      isbn: isbn.trim() || null,
       call_number: callNumber.trim() || null,
       status,
       notes: notes.trim() || null,
@@ -396,6 +434,52 @@ export default function LibraryTab({
             </div>
           </div>
 
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label htmlFor="lib-format" className="block text-sm font-bold text-navy-900 mb-1">
+                Format
+              </label>
+              <input
+                id="lib-format"
+                type="text"
+                value={format}
+                onChange={(e) => setFormat(e.target.value)}
+                placeholder="Hardcover, Softcover, Spiral, CD…"
+                className="w-full"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="lib-pages" className="block text-sm font-bold text-navy-900 mb-1">
+                Pages
+              </label>
+              <input
+                id="lib-pages"
+                type="number"
+                min={1}
+                max={20000}
+                value={pages}
+                onChange={(e) => setPages(e.target.value)}
+                placeholder="e.g., 288"
+                className="w-full tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="lib-isbn" className="block text-sm font-bold text-navy-900 mb-1">
+                ISBN / ISSN
+              </label>
+              <input
+                id="lib-isbn"
+                type="text"
+                value={isbn}
+                onChange={(e) => setIsbn(e.target.value)}
+                placeholder="9780…"
+                className="w-full"
+              />
+            </div>
+          </div>
+
           <div>
             <label htmlFor="lib-status" className="block text-sm font-bold text-navy-900 mb-1">
               Availability Status
@@ -440,14 +524,59 @@ export default function LibraryTab({
           <h2 className="font-serif text-xl font-bold text-navy-900">
             Club Library Catalog ({books.length})
           </h2>
-          {books.length === 0 ? (
+
+          <div className="grid gap-3 sm:grid-cols-12">
+            <div className="sm:col-span-7 relative">
+              <label htmlFor="admin-lib-search" className="visually-hidden">
+                Search library catalog
+              </label>
+              <Search
+                className="w-4 h-4 text-ink-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="admin-lib-search"
+                type="search"
+                value={catalogSearch}
+                onChange={(e) => setCatalogSearch(e.target.value)}
+                placeholder="Filter by title, author, year, ISBN…"
+                className="w-full pl-10"
+              />
+            </div>
+            <div className="sm:col-span-5">
+              <label htmlFor="admin-lib-cat-filter" className="visually-hidden">
+                Filter catalog by category
+              </label>
+              <select
+                id="admin-lib-cat-filter"
+                value={catalogCategoryFilter}
+                onChange={(e) => setCatalogCategoryFilter(e.target.value as 'All' | LibraryCategory)}
+                className="w-full"
+              >
+                <option value="All">All Categories ({books.length})</option>
+                {LIBRARY_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <p role="status" aria-live="polite" className="text-xs text-ink-600">
+            Showing <strong className="text-navy-900 tabular-nums">{filteredCatalog.length}</strong>{' '}
+            of <span className="tabular-nums">{books.length}</span> library items
+          </p>
+
+          {filteredCatalog.length === 0 ? (
             <p className="text-sm text-ink-600">
-              No books added yet. Use the form on the left to add club reference catalogues and
-              books.
+              {books.length === 0
+                ? 'No books added yet. Use the form on the left to add club reference catalogues and books.'
+                : 'No library items match that filter.'}
             </p>
           ) : (
-            <ul className="divide-y divide-parchment-200 list-none p-0 m-0 max-h-[36rem] overflow-y-auto pr-1">
-              {books.map((book) => {
+            <ul className="divide-y divide-parchment-200 list-none p-0 m-0 max-h-[38rem] overflow-y-auto pr-1">
+              {filteredCatalog.map((book) => {
                 const statusMeta = BOOK_STATUS_LABELS[book.status];
                 return (
                   <li key={book.id} className="py-3.5 flex items-start justify-between gap-3">
@@ -465,7 +594,14 @@ export default function LibraryTab({
                       </div>
                       <p className="font-serif font-bold text-navy-900 mt-1">{book.title}</p>
                       <p className="text-xs text-ink-600">
-                        {[book.author, book.edition_year].filter(Boolean).join(' · ')}
+                        {[
+                          book.author,
+                          book.edition_year,
+                          book.format ? `${book.format}${book.pages ? ` (${book.pages} pp.)` : ''}` : book.pages ? `${book.pages} pp.` : null,
+                          book.isbn && !/^(n\/a|none)/i.test(book.isbn.trim()) ? book.isbn : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                         {book.checked_out_to_name ? ` · Borrower: ${book.checked_out_to_name}` : ''}
                       </p>
                     </div>

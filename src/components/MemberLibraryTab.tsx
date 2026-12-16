@@ -111,6 +111,15 @@ export default function MemberLibraryTab({ userId, profile }: MemberLibraryTabPr
     return set;
   }, [requests]);
 
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { All: books.length };
+    for (const c of LIBRARY_CATEGORIES) counts[c] = 0;
+    for (const b of books) {
+      counts[b.category] = (counts[b.category] ?? 0) + 1;
+    }
+    return counts;
+  }, [books]);
+
   const filteredBooks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return books.filter((b) => {
@@ -122,6 +131,8 @@ export default function MemberLibraryTab({ userId, profile }: MemberLibraryTabPr
         (b.author && b.author.toLowerCase().includes(q)) ||
         (b.call_number && b.call_number.toLowerCase().includes(q)) ||
         (b.edition_year && b.edition_year.toLowerCase().includes(q)) ||
+        (b.format && b.format.toLowerCase().includes(q)) ||
+        (b.isbn && b.isbn.toLowerCase().includes(q)) ||
         (b.notes && b.notes.toLowerCase().includes(q)) ||
         b.category.toLowerCase().includes(q)
       );
@@ -242,7 +253,7 @@ export default function MemberLibraryTab({ userId, profile }: MemberLibraryTabPr
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search title, author, Charlton edition, call number…"
+              placeholder="Search title, author, year, format, ISBN, or topic…"
               className="w-full pl-10 pr-10"
             />
             {searchQuery && (
@@ -278,16 +289,21 @@ export default function MemberLibraryTab({ userId, profile }: MemberLibraryTabPr
               type="button"
               aria-pressed={categoryFilter === cat}
               onClick={() => setCategoryFilter(cat)}
-              className={`min-h-[36px] px-3 py-1 rounded-full text-xs font-bold border cursor-pointer ${
+              className={`min-h-[36px] px-3 py-1 rounded-full text-xs font-bold border cursor-pointer tabular-nums ${
                 categoryFilter === cat
                   ? 'bg-navy-900 text-white border-navy-900'
                   : 'bg-white text-navy-900 border-parchment-300 hover:bg-parchment-100'
               }`}
             >
-              {cat}
+              {cat} ({categoryCounts[cat] ?? 0})
             </button>
           ))}
         </div>
+
+        <p role="status" aria-live="polite" className="text-xs text-ink-600">
+          Showing <strong className="text-navy-900 tabular-nums">{filteredBooks.length}</strong> of{' '}
+          <span className="tabular-nums">{books.length}</span> library holdings
+        </p>
       </search>
 
       {/* Catalog Grid */}
@@ -334,9 +350,24 @@ export default function MemberLibraryTab({ userId, profile }: MemberLibraryTabPr
                     <h3 className="font-serif text-lg font-bold text-navy-900 leading-snug">
                       {book.title}
                     </h3>
-                    <p className="text-xs text-ink-600 mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5">
-                      {book.author && <span>By {book.author}</span>}
-                      {book.edition_year && <span>Edition: {book.edition_year}</span>}
+                    <p className="text-xs text-ink-600 mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5">
+                      {book.author && <span>{book.author}</span>}
+                      {book.edition_year && <span className="tabular-nums">{book.edition_year}</span>}
+                      {book.format && (
+                        <span>
+                          {book.format}
+                          {book.pages ? ` · ${book.pages.toLocaleString('en-CA')} pp.` : ''}
+                        </span>
+                      )}
+                      {!book.format && book.pages && (
+                        <span className="tabular-nums">{book.pages.toLocaleString('en-CA')} pp.</span>
+                      )}
+                      {book.isbn &&
+                        !/^(n\/a|none)/i.test(book.isbn.trim()) && (
+                          <span className="font-mono">
+                            {/^issn/i.test(book.isbn.trim()) ? book.isbn : `ISBN ${book.isbn}`}
+                          </span>
+                        )}
                       {book.call_number && <span className="font-mono">#{book.call_number}</span>}
                     </p>
                   </div>

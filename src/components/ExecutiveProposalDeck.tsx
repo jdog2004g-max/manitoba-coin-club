@@ -666,7 +666,7 @@ export default function ExecutiveProposalDeck() {
                 </p>
                 <ul className="space-y-2 text-sm text-ink-700 list-none p-0 m-0">
                   {[
-                    'Search by title, author, edition, or category (Canadian, Banknotes, World, Grading)',
+                    'All 73 MCC holdings loaded across 6 categories (History, Coin/Paper, Tokens/Medals, Auctions, CDs & CNA Journals)',
                     '1-click “Request for Next Meeting” sends an instant alert to the Club Librarian',
                     'Admin queue tracks each request: Requested → Packed → Checked Out → Returned',
                     'Book availability automatically updates across the member catalog',

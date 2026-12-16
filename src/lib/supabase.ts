@@ -243,20 +243,20 @@ export const BULLETIN_CATEGORY_LABELS: Record<BulletinCategory, string> = {
 };
 
 export type LibraryCategory =
-  | 'Canadian Coins'
-  | 'Banknotes'
-  | 'Tokens & Medals'
-  | 'World & Ancient'
-  | 'Grading & Reference'
-  | 'Club History & Other';
+  | 'Numismatic History'
+  | 'Coin & Paper Money Catalogues'
+  | 'Token & Medal Catalogues'
+  | 'Auction Catalogues'
+  | 'Compact Discs'
+  | 'CNA Journals';
 
 export const LIBRARY_CATEGORIES: readonly LibraryCategory[] = [
-  'Canadian Coins',
-  'Banknotes',
-  'Tokens & Medals',
-  'World & Ancient',
-  'Grading & Reference',
-  'Club History & Other',
+  'Numismatic History',
+  'Coin & Paper Money Catalogues',
+  'Token & Medal Catalogues',
+  'Auction Catalogues',
+  'Compact Discs',
+  'CNA Journals',
 ] as const;
 
 export type LibraryBookStatus = 'available' | 'reserved' | 'checked_out' | 'reference_only';
@@ -267,6 +267,9 @@ export interface LibraryBook {
   author: string | null;
   category: LibraryCategory;
   edition_year: string | null;
+  format: string | null;
+  pages: number | null;
+  isbn: string | null;
   call_number: string | null;
   notes: string | null;
   status: LibraryBookStatus;
