@@ -95,15 +95,27 @@ values
   ('Auction Catalogues', '2003 Canadian Numismatic Association Convention Auction', 'North American Numismatics', '2003', 'Spiral', 108, null, 'N/A', 'available'),
   ('Auction Catalogues', '2004 Canadian Numismatic Association Convention Auction', 'North American Numismatics', '2004', 'Spiral', 110, null, 'N/A', 'available'),
 
-  -- CNA Journals (1)
-  (
-    'CNA Journals',
-    'CNA Journals (Annual Sets)',
-    'Canadian Numismatic Association',
-    '1993-2018',
-    'Journal',
-    null,
-    'Complete except: 1995 (exc. May, Jun), 1996 (exc. Nov, Dec), 1997 (exc. Jan-Oct), 1998 (exc. Nov), 1999 (exc. Mar), 2000 (exc. Apr), 2001 (exc. Mar, Apr), 2005 (exc. Nov, Dec), 2006 (exc. Jan-Mar), 2008 (exc. Jun-Dec), 2009 (missing), 2010 (missing), 2011 (exc. Jan-Apr, Nov, Dec), 2012 (missing), 2013 (exc. Jan-Sep), 2014 (Jun only), 2016 (exc. Dec), 2018 (exc. Jul-Sep)',
-    'N/A',
-    'available'
-  );
+  -- CNA Journals (23 individual annual sets; 2009, 2010, 2012 missing from holdings)
+  ('CNA Journals', 'CNA Journal — 1993', 'Canadian Numismatic Association', '1993', 'Journal', null, 'Complete annual set', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 1994', 'Canadian Numismatic Association', '1994', 'Journal', null, 'Complete annual set', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 1995', 'Canadian Numismatic Association', '1995', 'Journal', null, 'Complete except May, Jun', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 1996', 'Canadian Numismatic Association', '1996', 'Journal', null, 'Complete except Nov, Dec', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 1997', 'Canadian Numismatic Association', '1997', 'Journal', null, 'Complete except Jan–Oct', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 1998', 'Canadian Numismatic Association', '1998', 'Journal', null, 'Complete except Nov', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 1999', 'Canadian Numismatic Association', '1999', 'Journal', null, 'Complete except Mar', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2000', 'Canadian Numismatic Association', '2000', 'Journal', null, 'Complete except Apr', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2001', 'Canadian Numismatic Association', '2001', 'Journal', null, 'Complete except Mar, Apr', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2002', 'Canadian Numismatic Association', '2002', 'Journal', null, 'Complete annual set', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2003', 'Canadian Numismatic Association', '2003', 'Journal', null, 'Complete annual set', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2004', 'Canadian Numismatic Association', '2004', 'Journal', null, 'Complete annual set', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2005', 'Canadian Numismatic Association', '2005', 'Journal', null, 'Complete except Nov, Dec', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2006', 'Canadian Numismatic Association', '2006', 'Journal', null, 'Complete except Jan–Mar', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2007', 'Canadian Numismatic Association', '2007', 'Journal', null, 'Complete annual set', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2008', 'Canadian Numismatic Association', '2008', 'Journal', null, 'Complete except Jun–Dec', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2011', 'Canadian Numismatic Association', '2011', 'Journal', null, 'Complete except Jan–Apr, Nov, Dec', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2013', 'Canadian Numismatic Association', '2013', 'Journal', null, 'Complete except Jan–Sep', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2014', 'Canadian Numismatic Association', '2014', 'Journal', null, 'Jun only', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2015', 'Canadian Numismatic Association', '2015', 'Journal', null, 'Complete annual set', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2016', 'Canadian Numismatic Association', '2016', 'Journal', null, 'Complete except Dec', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2017', 'Canadian Numismatic Association', '2017', 'Journal', null, 'Complete annual set', 'N/A', 'available'),
+  ('CNA Journals', 'CNA Journal — 2018', 'Canadian Numismatic Association', '2018', 'Journal', null, 'Complete except Jul–Sep', 'N/A', 'available');

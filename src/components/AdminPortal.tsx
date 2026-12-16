@@ -57,6 +57,7 @@ import {
   type GalleryPhoto,
   type Inquiry,
   type LibraryBook,
+  type LibraryBookSuggestion,
   type LibraryRequest,
   type ManagedMember,
   type Meeting,
@@ -144,6 +145,7 @@ export default function AdminPortal() {
   const [bulletinPosts, setBulletinPosts] = useState<BulletinPost[]>([]);
   const [libraryBooks, setLibraryBooks] = useState<LibraryBook[]>([]);
   const [libraryRequests, setLibraryRequests] = useState<LibraryRequest[]>([]);
+  const [librarySuggestions, setLibrarySuggestions] = useState<LibraryBookSuggestion[]>([]);
   const [showDealers, setShowDealers] = useState<ShowDealer[]>([]);
   const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhoto[]>([]);
   const [emailSettings, setEmailSettings] = useState<EmailAlertSettings>(DEFAULT_EMAIL_SETTINGS);
@@ -251,6 +253,7 @@ export default function AdminPortal() {
       membersRes,
       booksRes,
       libReqRes,
+      libSugRes,
       dealersRes,
       galleryRes,
       emailStatusRes,
@@ -300,6 +303,10 @@ export default function AdminPortal() {
         .order('title', { ascending: true }),
       supabase.from('library_requests').select('*').order('created_at', { ascending: false }),
       supabase
+        .from('library_book_suggestions')
+        .select('*')
+        .order('created_at', { ascending: false }),
+      supabase
         .from('show_dealers')
         .select('*')
         .order('sort_order', { ascending: true })
@@ -331,6 +338,7 @@ export default function AdminPortal() {
     if (!bulletinRes.error) setBulletinPosts((bulletinRes.data as BulletinPost[]) ?? []);
     if (!booksRes.error) setLibraryBooks((booksRes.data as LibraryBook[]) ?? []);
     if (!libReqRes.error) setLibraryRequests((libReqRes.data as LibraryRequest[]) ?? []);
+    if (!libSugRes.error) setLibrarySuggestions((libSugRes.data as LibraryBookSuggestion[]) ?? []);
     if (!dealersRes.error) setShowDealers((dealersRes.data as ShowDealer[]) ?? []);
     if (!galleryRes.error) setGalleryPhotos((galleryRes.data as GalleryPhoto[]) ?? []);
     if (!emailStatusRes.error && emailStatusRes.data) {
@@ -1059,8 +1067,10 @@ export default function AdminPortal() {
   );
 
   const pendingLibraryRequestsCount = useMemo(
-    () => libraryRequests.filter((r) => r.status === 'requested').length,
-    [libraryRequests]
+    () =>
+      libraryRequests.filter((r) => r.status === 'requested').length +
+      librarySuggestions.filter((s) => s.status === 'suggested').length,
+    [libraryRequests, librarySuggestions]
   );
 
   function requestDeleteInquiry(item: Inquiry) {
@@ -1136,6 +1146,27 @@ export default function AdminPortal() {
           return;
         }
         notify('success', `Deleted library book "${book.title}".`);
+        await refreshAllData();
+      },
+    });
+  }
+
+  function requestDeleteLibrarySuggestion(sug: LibraryBookSuggestion) {
+    setPendingDelete({
+      title: 'Delete Book Suggestion?',
+      message: `Remove "${sug.title}" suggested by @${sug.suggester_username}?`,
+      onConfirm: async () => {
+        const supabase = getSupabaseClient();
+        if (!supabase) return;
+        const { error } = await supabase
+          .from('library_book_suggestions')
+          .delete()
+          .eq('id', sug.id);
+        if (error) {
+          notify('error', `Could not delete book suggestion: ${error.message}`);
+          return;
+        }
+        notify('success', `Deleted book suggestion "${sug.title}".`);
         await refreshAllData();
       },
     });
@@ -1715,9 +1746,11 @@ export default function AdminPortal() {
         <LibraryTab
           books={libraryBooks}
           requests={libraryRequests}
+          suggestions={librarySuggestions}
           onNotify={notify}
           onRefresh={refreshAllData}
           onRequestDeleteBook={requestDeleteLibraryBook}
+          onRequestDeleteSuggestion={requestDeleteLibrarySuggestion}
         />
       </section>
 

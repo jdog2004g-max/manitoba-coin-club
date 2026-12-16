@@ -1,14 +1,28 @@
 import { useMemo, useState, type SyntheticEvent } from 'react';
-import { BookMarked, CheckCircle2, PackageCheck, Pencil, RotateCcw, Search, Trash2 } from 'lucide-react';
+import {
+  BookMarked,
+  BookPlus,
+  CheckCircle2,
+  ExternalLink,
+  Lightbulb,
+  PackageCheck,
+  Pencil,
+  RotateCcw,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import { formatShortDate } from '@/lib/dates';
 import {
   getSupabaseClient,
+  isSafeResourceUrl,
   LIBRARY_CATEGORIES,
   type LibraryBook,
   type LibraryBookStatus,
+  type LibraryBookSuggestion,
   type LibraryCategory,
   type LibraryRequest,
   type LibraryRequestStatus,
+  type LibrarySuggestionStatus,
 } from '@/lib/supabase';
 
 const BOOK_STATUS_LABELS: Record<LibraryBookStatus, { label: string; cls: string }> = {
@@ -26,20 +40,32 @@ const REQ_STATUS_LABELS: Record<LibraryRequestStatus, { label: string; cls: stri
   cancelled: { label: 'Cancelled', cls: 'bg-parchment-200 text-ink-500' },
 };
 
+const SUG_STATUS_LABELS: Record<LibrarySuggestionStatus, { label: string; cls: string }> = {
+  suggested: { label: 'New Suggestion', cls: 'bg-gold-100 text-bronze-800' },
+  under_review: { label: 'Under Review', cls: 'bg-navy-100 text-navy-900' },
+  approved: { label: 'Approved to Order', cls: 'bg-mint-100 text-mint-700' },
+  acquired: { label: 'Added to Library', cls: 'bg-mint-700 text-white' },
+  declined: { label: 'Declined', cls: 'bg-parchment-200 text-ink-600' },
+};
+
 interface LibraryTabProps {
   books: LibraryBook[];
   requests: LibraryRequest[];
+  suggestions: LibraryBookSuggestion[];
   onNotify: (kind: 'success' | 'error', text: string) => void;
   onRefresh: () => Promise<void>;
   onRequestDeleteBook: (book: LibraryBook) => void;
+  onRequestDeleteSuggestion: (sug: LibraryBookSuggestion) => void;
 }
 
 export default function LibraryTab({
   books,
   requests,
+  suggestions,
   onNotify,
   onRefresh,
   onRequestDeleteBook,
+  onRequestDeleteSuggestion,
 }: LibraryTabProps) {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [title, setTitle] = useState('');
@@ -59,6 +85,9 @@ export default function LibraryTab({
 
   const [busyReqId, setBusyReqId] = useState<number | null>(null);
   const [reqNoteDrafts, setReqNoteDrafts] = useState<Record<number, string>>({});
+
+  const [busySugId, setBusySugId] = useState<number | null>(null);
+  const [sugNoteDrafts, setSugNoteDrafts] = useState<Record<number, string>>({});
 
   const bookMap = useMemo(() => {
     const map = new Map<number, LibraryBook>();
@@ -208,6 +237,56 @@ export default function LibraryTab({
     await onRefresh();
   }
 
+  async function updateSuggestionStatus(
+    sug: LibraryBookSuggestion,
+    nextStatus: LibrarySuggestionStatus,
+    alsoAddToCatalog = false
+  ) {
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    setBusySugId(sug.id);
+    const adminNotes = (sugNoteDrafts[sug.id] ?? sug.admin_notes ?? '').trim() || null;
+
+    if (alsoAddToCatalog) {
+      const { error: addErr } = await supabase.from('library_books').insert({
+        title: sug.title.trim(),
+        author: sug.author?.trim() || null,
+        category: sug.category,
+        edition_year: sug.edition_year?.trim() || null,
+        isbn: sug.isbn?.trim() || null,
+        notes: `Suggested by ${sug.suggester_display_name} (@${sug.suggester_username}).`,
+        status: 'available',
+      });
+
+      if (addErr) {
+        setBusySugId(null);
+        onNotify('error', `Could not add suggested book to catalog: ${addErr.message}`);
+        return;
+      }
+    }
+
+    const { error } = await supabase
+      .from('library_book_suggestions')
+      .update({ status: nextStatus, admin_notes: adminNotes })
+      .eq('id', sug.id);
+
+    setBusySugId(null);
+
+    if (error) {
+      onNotify('error', `Could not update book suggestion: ${error.message}`);
+      return;
+    }
+
+    onNotify(
+      'success',
+      alsoAddToCatalog
+        ? `Added "${sug.title}" to the Club Library Catalog and marked suggestion as acquired!`
+        : `Updated suggestion "${sug.title}" to ${SUG_STATUS_LABELS[nextStatus].label}.`
+    );
+    await onRefresh();
+  }
+
   return (
     <div className="space-y-8">
       {/* Active Borrow Requests Queue */}
@@ -321,6 +400,165 @@ export default function LibraryTab({
                       className="min-h-[42px] px-3 py-1.5 rounded border border-crimson-700/35 text-crimson-700 text-xs font-semibold hover:bg-crimson-100 cursor-pointer"
                     >
                       Cancel
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      {/* Member Book Acquisition Suggestions Queue */}
+      <div className="archival-card p-6 space-y-4 border-t-4 border-t-navy-900">
+        <div>
+          <h2 className="font-serif text-2xl font-bold text-navy-900 flex items-center gap-2">
+            <Lightbulb className="w-5 h-5 text-bronze-700" aria-hidden="true" />
+            Member Book Suggestions ({suggestions.length})
+          </h2>
+          <p className="text-sm text-ink-700 mt-0.5">
+            Review books and catalogues members suggested for the club to acquire. Click{' '}
+            <strong>Acquire &amp; Add to Catalog</strong> once purchased to publish the book directly
+            into the library.
+          </p>
+        </div>
+
+        {suggestions.length === 0 ? (
+          <p className="text-sm text-ink-600 bg-parchment-50 border border-parchment-200 rounded p-4">
+            No member book suggestions yet. Members can submit recommendations from Members Area →
+            Club Library.
+          </p>
+        ) : (
+          <ul className="space-y-3 list-none p-0 m-0">
+            {suggestions.map((sug) => {
+              const meta = SUG_STATUS_LABELS[sug.status];
+              const isBusy = busySugId === sug.id;
+              const safeLink =
+                sug.reference_url && isSafeResourceUrl(sug.reference_url)
+                  ? sug.reference_url
+                  : null;
+
+              return (
+                <li
+                  key={sug.id}
+                  className="bg-parchment-50 border border-parchment-200 rounded-md p-4 space-y-3"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded ${meta.cls}`}
+                      >
+                        {meta.label}
+                      </span>
+                      <span className="text-xs font-semibold bg-white border border-parchment-200 text-navy-900 px-2 py-0.5 rounded">
+                        {sug.category}
+                      </span>
+                      <span className="text-xs text-ink-500">
+                        Suggested {formatShortDate(sug.created_at)} by{' '}
+                        <strong>{sug.suggester_display_name}</strong> (@{sug.suggester_username})
+                      </span>
+                    </div>
+
+                    <p className="font-serif text-lg font-bold text-navy-900">{sug.title}</p>
+
+                    {(sug.author || sug.edition_year || sug.isbn || sug.estimated_price) && (
+                      <p className="text-xs text-ink-600 flex flex-wrap gap-x-2.5 gap-y-0.5">
+                        {sug.author && <span>{sug.author}</span>}
+                        {sug.edition_year && <span>{sug.edition_year}</span>}
+                        {sug.isbn && <span className="font-mono">ISBN {sug.isbn}</span>}
+                        {sug.estimated_price && <span>Est. {sug.estimated_price}</span>}
+                      </p>
+                    )}
+
+                    <p className="text-sm text-ink-700 leading-relaxed">{sug.reason}</p>
+
+                    {safeLink && (
+                      <a
+                        href={safeLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-bronze-800 hover:text-navy-900 underline underline-offset-4"
+                      >
+                        Open reference link
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-end gap-2 pt-2 border-t border-parchment-200">
+                    <div className="flex-1 min-w-[200px]">
+                      <label
+                        htmlFor={`sug-note-${sug.id}`}
+                        className="block text-xs font-bold text-navy-900 mb-1"
+                      >
+                        Executive / Librarian Response (visible to members)
+                      </label>
+                      <input
+                        id={`sug-note-${sug.id}`}
+                        type="text"
+                        value={sugNoteDrafts[sug.id] ?? sug.admin_notes ?? ''}
+                        onChange={(e) =>
+                          setSugNoteDrafts((prev) => ({ ...prev, [sug.id]: e.target.value }))
+                        }
+                        placeholder="e.g., Approved at Board meeting — ordered for January"
+                        className="w-full"
+                      />
+                    </div>
+
+                    {sug.status !== 'under_review' && sug.status !== 'acquired' && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => updateSuggestionStatus(sug, 'under_review')}
+                        className="min-h-[42px] px-3 py-1.5 rounded border border-parchment-300 bg-white text-navy-900 text-xs font-semibold hover:bg-parchment-100 cursor-pointer"
+                      >
+                        Under Review
+                      </button>
+                    )}
+
+                    {sug.status !== 'approved' && sug.status !== 'acquired' && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => updateSuggestionStatus(sug, 'approved')}
+                        className="min-h-[42px] px-3 py-1.5 rounded bg-navy-900 text-white text-xs font-bold hover:bg-navy-800 cursor-pointer"
+                      >
+                        Approve to Order
+                      </button>
+                    )}
+
+                    {sug.status !== 'acquired' && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => updateSuggestionStatus(sug, 'acquired', true)}
+                        className="inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-1.5 rounded bg-mint-700 text-white text-xs font-bold hover:bg-mint-700/90 cursor-pointer"
+                      >
+                        <BookPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                        Acquire &amp; Add to Catalog
+                      </button>
+                    )}
+
+                    {sug.status !== 'declined' && sug.status !== 'acquired' && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => updateSuggestionStatus(sug, 'declined')}
+                        className="min-h-[42px] px-3 py-1.5 rounded border border-parchment-300 bg-white text-ink-700 text-xs font-semibold hover:bg-parchment-100 cursor-pointer"
+                      >
+                        Decline
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => onRequestDeleteSuggestion(sug)}
+                      aria-label={`Delete book suggestion ${sug.title}`}
+                      className="inline-flex items-center gap-1 min-h-[42px] px-3 py-1.5 rounded border border-crimson-700/35 text-crimson-700 text-xs font-semibold hover:bg-crimson-100 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      Delete
                     </button>
                   </div>
                 </li>

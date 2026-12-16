@@ -459,6 +459,56 @@ Deno.serve(async (req: Request) => {
     }
 
     // =========================================================================
+    // 5b. MEMBER LIBRARY BOOK SUGGESTION ALERT -> ADMIN / LIBRARIAN
+    // =========================================================================
+    if (action === "new_library_suggestion") {
+      const caller = await getCallerAuth();
+      if (!caller.isActiveMember) {
+        return jsonResponse({ error: "Authentication required." }, 401);
+      }
+      if (!settings.notify_admin_on_library_request || !EMAIL_RE.test(settings.admin_alert_email)) {
+        return jsonResponse({ skipped: true }, 200);
+      }
+
+      const suggestionId = Number(payload?.suggestionId);
+      if (!Number.isInteger(suggestionId)) {
+        return jsonResponse({ error: "Invalid suggestionId." }, 400);
+      }
+
+      const { data: sug } = await supabaseAdmin
+        .from("library_book_suggestions")
+        .select("*")
+        .eq("id", suggestionId)
+        .maybeSingle();
+
+      if (!sug) return jsonResponse({ error: "Book suggestion not found." }, 404);
+
+      const subject = `[MCC Library Book Suggestion] "${sug.title}"`;
+      const html = `
+        <h2>New Club Library Book Suggestion</h2>
+        <p><strong>Suggested by:</strong> ${escapeHtml(sug.suggester_display_name)} (@${escapeHtml(sug.suggester_username)})</p>
+        <p><strong>Book Title:</strong> ${escapeHtml(sug.title)}</p>
+        ${sug.author ? `<p><strong>Author / Publisher:</strong> ${escapeHtml(sug.author)}</p>` : ""}
+        <p><strong>Category:</strong> ${escapeHtml(sug.category)}${sug.edition_year ? ` · ${escapeHtml(sug.edition_year)}` : ""}</p>
+        ${sug.isbn ? `<p><strong>ISBN / ISSN:</strong> ${escapeHtml(sug.isbn)}</p>` : ""}
+        ${sug.estimated_price ? `<p><strong>Estimated Price:</strong> ${escapeHtml(sug.estimated_price)}</p>` : ""}
+        ${sug.reference_url ? `<p><strong>Reference Link:</strong> <a href="${escapeHtml(sug.reference_url)}">${escapeHtml(sug.reference_url)}</a></p>` : ""}
+        <p><strong>Why MCC should get this book:</strong><br />${escapeHtml(sug.reason)}</p>
+        <p>Review, approve, or add this book directly to the library catalog in Admin Portal → Club Library.</p>
+      `;
+      const text = `New Club Library Book Suggestion\nSuggested by: ${sug.suggester_display_name} (@${sug.suggester_username})\nTitle: ${sug.title}${sug.author ? `\nAuthor: ${sug.author}` : ""}\nCategory: ${sug.category}\nReason: ${sug.reason}`;
+
+      const result = await deliverEmail(supabaseAdmin, {
+        eventType: "new_library_suggestion",
+        to: settings.admin_alert_email,
+        subject,
+        html,
+        text,
+      });
+      return jsonResponse({ success: true, result }, 200);
+    }
+
+    // =========================================================================
     // 6. BULLETIN MODERATION DECISION -> MEMBER
     // =========================================================================
     if (action === "bulletin_decision") {

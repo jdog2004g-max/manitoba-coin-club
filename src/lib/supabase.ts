@@ -296,6 +296,32 @@ export interface LibraryRequest {
   updated_at: string;
 }
 
+export type LibrarySuggestionStatus =
+  | 'suggested'
+  | 'under_review'
+  | 'approved'
+  | 'acquired'
+  | 'declined';
+
+export interface LibraryBookSuggestion {
+  id: number;
+  suggested_by: string;
+  suggester_username: string;
+  suggester_display_name: string;
+  title: string;
+  author: string | null;
+  category: LibraryCategory;
+  edition_year: string | null;
+  isbn: string | null;
+  reference_url: string | null;
+  estimated_price: string | null;
+  reason: string;
+  status: LibrarySuggestionStatus;
+  admin_notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface ShowDealer {
   id: number;
   event_id: number | null;
