@@ -5,10 +5,12 @@ import {
   BookOpen,
   Calendar,
   Camera,
+  ClipboardCheck,
   ExternalLink,
   Eye,
   EyeOff,
   FileText,
+  History,
   Image as ImageIcon,
   Inbox,
   Link2,
@@ -26,9 +28,11 @@ import {
   Users,
 } from 'lucide-react';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import ApplicationsTab from '@/components/admin/ApplicationsTab';
+import AuditLogTab from '@/components/admin/AuditLogTab';
 import BulletinModerationTab from '@/components/admin/BulletinModerationTab';
 import DealersManager from '@/components/admin/DealersManager';
-import EmailAlertsTab from '@/components/admin/EmailAlertsTab';
+import EmailAlertsTab, { type BroadcastDraft } from '@/components/admin/EmailAlertsTab';
 import GalleryTab from '@/components/admin/GalleryTab';
 import InquiriesTab from '@/components/admin/InquiriesTab';
 import LibraryTab from '@/components/admin/LibraryTab';
@@ -42,9 +46,15 @@ import {
   getCurrentWinnipegYear,
   getSupabaseClient,
   invokeEdgeFunction,
+  isOfficerRole,
   isSafeResourceUrl,
   isSupabaseConfigured,
+  logAdminAction,
+  OFFICER_ALLOWED_TABS,
+  OFFICER_ROLE_LABELS,
   RESOURCE_CATEGORIES,
+  type AdminAuditLog,
+  type AdminTabKey,
   type Announcement,
   type AppRole,
   type BoardMember,
@@ -62,25 +72,14 @@ import {
   type ManagedMember,
   type Meeting,
   type MemberDocument,
+  type MembershipApplication,
   type Newsletter,
   type ResourceCategoryName,
   type ResourceItem,
   type ShowDealer,
 } from '@/lib/supabase';
 
-type AdminTab =
-  | 'newsletters'
-  | 'bulletin'
-  | 'members'
-  | 'library'
-  | 'meetings'
-  | 'gallery'
-  | 'notices'
-  | 'inbox'
-  | 'emails'
-  | 'resources'
-  | 'content'
-  | 'board';
+type AdminTab = AdminTabKey;
 
 const DEFAULT_EMAIL_SETTINGS: EmailAlertSettings = {
   id: 1,
@@ -138,6 +137,10 @@ export default function AdminPortal() {
   const [resources, setResources] = useState<ResourceItem[]>([]);
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [members, setMembers] = useState<ManagedMember[]>([]);
+  const [applications, setApplications] = useState<MembershipApplication[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
+  const [broadcastDraft, setBroadcastDraft] = useState<BroadcastDraft | null>(null);
+  const [lastUploadedNlTitle, setLastUploadedNlTitle] = useState<string | null>(null);
   const [enforcementRuns, setEnforcementRuns] = useState<DuesEnforcementRun[]>([]);
   const [currentWinnipegYear, setCurrentWinnipegYear] = useState<number>(() =>
     getCurrentWinnipegYear()
@@ -236,9 +239,13 @@ export default function AdminPortal() {
     setFeedback({ kind, text });
   }
 
-  async function refreshAllData() {
+  async function refreshAllData(activeRoleOverride?: AppRole | null) {
     const supabase = getSupabaseClient();
     if (!supabase) return;
+    const effectiveRole = activeRoleOverride ?? role;
+    if (!isOfficerRole(effectiveRole)) return;
+
+    const can = (tab: AdminTab) => OFFICER_ALLOWED_TABS[effectiveRole].includes(tab);
     setLoading(true);
 
     const [
@@ -251,6 +258,8 @@ export default function AdminPortal() {
       inqRes,
       bulletinRes,
       membersRes,
+      appsRes,
+      auditRes,
       booksRes,
       libReqRes,
       libSugRes,
@@ -260,87 +269,150 @@ export default function AdminPortal() {
       boardRes,
       detailsRes,
     ] = await Promise.all([
-      supabase
-        .from('newsletters')
-        .select('*')
-        .order('issue_year', { ascending: false })
-        .order('issue_month', { ascending: false }),
-      supabase.from('meetings').select('*').order('meeting_date', { ascending: true }),
-      supabase
-        .from('events')
-        .select('*')
-        .order('is_featured', { ascending: false })
-        .order('id', { ascending: true }),
-      supabase
-        .from('announcements')
-        .select('*')
-        .order('is_pinned', { ascending: false })
-        .order('published_at', { ascending: false }),
-      supabase
-        .from('member_documents')
-        .select('*')
-        .order('document_date', { ascending: false, nullsFirst: false })
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('resources')
-        .select('*')
-        .order('category', { ascending: true })
-        .order('sort_order', { ascending: true })
-        .order('name', { ascending: true }),
-      supabase.from('inquiries').select('*').order('created_at', { ascending: false }),
-      supabase.from('bulletin_posts').select('*').order('created_at', { ascending: false }),
-      invokeEdgeFunction<{
-        members?: ManagedMember[];
-        currentWinnipegYear?: number;
-        enforcementRuns?: DuesEnforcementRun[];
-      }>(supabase, 'manage-members', {
-        action: 'list',
-      }),
-      supabase
-        .from('library_books')
-        .select('*')
-        .order('category', { ascending: true })
-        .order('title', { ascending: true }),
-      supabase.from('library_requests').select('*').order('created_at', { ascending: false }),
-      supabase
-        .from('library_book_suggestions')
-        .select('*')
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('show_dealers')
-        .select('*')
-        .order('sort_order', { ascending: true })
-        .order('dealer_name', { ascending: true }),
-      supabase
-        .from('gallery_photos')
-        .select('*')
-        .order('sort_order', { ascending: true })
-        .order('created_at', { ascending: false }),
-      invokeEdgeFunction<{
-        providerConfigured?: boolean;
-        fromEmail?: string;
-        settings?: EmailAlertSettings;
-        logs?: EmailNotificationLog[];
-      }>(supabase, 'send-club-email', {
-        action: 'status',
-      }),
-      supabase.from('site_settings').select('value').eq('key', 'board_members').maybeSingle(),
-      supabase.from('site_settings').select('value').eq('key', 'club_details').maybeSingle(),
+      can('newsletters')
+        ? supabase
+            .from('newsletters')
+            .select('*')
+            .order('issue_year', { ascending: false })
+            .order('issue_month', { ascending: false })
+        : Promise.resolve({ error: null, data: null }),
+      can('meetings')
+        ? supabase.from('meetings').select('*').order('meeting_date', { ascending: true })
+        : Promise.resolve({ error: null, data: null }),
+      can('meetings')
+        ? supabase
+            .from('events')
+            .select('*')
+            .order('is_featured', { ascending: false })
+            .order('id', { ascending: true })
+        : Promise.resolve({ error: null, data: null }),
+      can('notices')
+        ? supabase
+            .from('announcements')
+            .select('*')
+            .order('is_pinned', { ascending: false })
+            .order('published_at', { ascending: false })
+        : Promise.resolve({ error: null, data: null }),
+      can('notices')
+        ? supabase
+            .from('member_documents')
+            .select('*')
+            .order('document_date', { ascending: false, nullsFirst: false })
+            .order('created_at', { ascending: false })
+        : Promise.resolve({ error: null, data: null }),
+      can('resources')
+        ? supabase
+            .from('resources')
+            .select('*')
+            .order('category', { ascending: true })
+            .order('sort_order', { ascending: true })
+            .order('name', { ascending: true })
+        : Promise.resolve({ error: null, data: null }),
+      can('inbox')
+        ? supabase.from('inquiries').select('*').order('created_at', { ascending: false })
+        : Promise.resolve({ error: null, data: null }),
+      can('bulletin')
+        ? supabase.from('bulletin_posts').select('*').order('created_at', { ascending: false })
+        : Promise.resolve({ error: null, data: null }),
+      can('members')
+        ? invokeEdgeFunction<{
+            members?: ManagedMember[];
+            currentWinnipegYear?: number;
+            enforcementRuns?: DuesEnforcementRun[];
+          }>(supabase, 'manage-members', {
+            action: 'list',
+          })
+        : Promise.resolve({ error: null, data: null }),
+      can('applications')
+        ? supabase
+            .from('membership_applications')
+            .select('*')
+            .order('created_at', { ascending: false })
+        : Promise.resolve({ error: null, data: null }),
+      can('audit')
+        ? supabase
+            .from('admin_audit_logs')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(200)
+        : Promise.resolve({ error: null, data: null }),
+      can('library')
+        ? supabase
+            .from('library_books')
+            .select('*')
+            .order('category', { ascending: true })
+            .order('title', { ascending: true })
+        : Promise.resolve({ error: null, data: null }),
+      can('library')
+        ? supabase.from('library_requests').select('*').order('created_at', { ascending: false })
+        : Promise.resolve({ error: null, data: null }),
+      can('library')
+        ? supabase
+            .from('library_book_suggestions')
+            .select('*')
+            .order('created_at', { ascending: false })
+        : Promise.resolve({ error: null, data: null }),
+      can('meetings')
+        ? supabase
+            .from('show_dealers')
+            .select('*')
+            .order('sort_order', { ascending: true })
+            .order('dealer_name', { ascending: true })
+        : Promise.resolve({ error: null, data: null }),
+      can('gallery')
+        ? supabase
+            .from('gallery_photos')
+            .select('*')
+            .order('sort_order', { ascending: true })
+            .order('created_at', { ascending: false })
+        : Promise.resolve({ error: null, data: null }),
+      can('emails')
+        ? invokeEdgeFunction<{
+            providerConfigured?: boolean;
+            fromEmail?: string;
+            settings?: EmailAlertSettings;
+            logs?: EmailNotificationLog[];
+          }>(supabase, 'send-club-email', {
+            action: 'status',
+          })
+        : Promise.resolve({ error: null, data: null }),
+      can('board')
+        ? supabase.from('site_settings').select('value').eq('key', 'board_members').maybeSingle()
+        : Promise.resolve({ error: null, data: null }),
+      can('content')
+        ? supabase.from('site_settings').select('value').eq('key', 'club_details').maybeSingle()
+        : Promise.resolve({ error: null, data: null }),
     ]);
 
-    if (!nlRes.error) setNewsletters((nlRes.data as Newsletter[]) ?? []);
-    if (!mtgRes.error) setMeetings((mtgRes.data as Meeting[]) ?? []);
-    if (!evRes.error) setEvents((evRes.data as ClubEvent[]) ?? []);
-    if (!annRes.error) setAnnouncements((annRes.data as Announcement[]) ?? []);
-    if (!docRes.error) setDocuments((docRes.data as MemberDocument[]) ?? []);
-    if (!resRes.error) setResources((resRes.data as ResourceItem[]) ?? []);
-    if (!inqRes.error) setInquiries((inqRes.data as Inquiry[]) ?? []);
-    if (!bulletinRes.error) setBulletinPosts((bulletinRes.data as BulletinPost[]) ?? []);
-    if (!booksRes.error) setLibraryBooks((booksRes.data as LibraryBook[]) ?? []);
-    if (!libReqRes.error) setLibraryRequests((libReqRes.data as LibraryRequest[]) ?? []);
-    if (!libSugRes.error) setLibrarySuggestions((libSugRes.data as LibraryBookSuggestion[]) ?? []);
-    if (!dealersRes.error) setShowDealers((dealersRes.data as ShowDealer[]) ?? []);
-    if (!galleryRes.error) setGalleryPhotos((galleryRes.data as GalleryPhoto[]) ?? []);
+    if (!nlRes.error && nlRes.data) setNewsletters((nlRes.data as Newsletter[]) ?? []);
+    if (!mtgRes.error && mtgRes.data) setMeetings((mtgRes.data as Meeting[]) ?? []);
+    if (!evRes.error && evRes.data) setEvents((evRes.data as ClubEvent[]) ?? []);
+    if (!annRes.error && annRes.data) setAnnouncements((annRes.data as Announcement[]) ?? []);
+    if (!docRes.error && docRes.data) setDocuments((docRes.data as MemberDocument[]) ?? []);
+    if (!resRes.error && resRes.data) setResources((resRes.data as ResourceItem[]) ?? []);
+    if (!inqRes.error && inqRes.data) setInquiries((inqRes.data as Inquiry[]) ?? []);
+    if (!bulletinRes.error && bulletinRes.data) {
+      setBulletinPosts((bulletinRes.data as BulletinPost[]) ?? []);
+    }
+    if (!appsRes.error && appsRes.data) {
+      setApplications((appsRes.data as MembershipApplication[]) ?? []);
+    }
+    if (!auditRes.error && auditRes.data) {
+      setAuditLogs((auditRes.data as AdminAuditLog[]) ?? []);
+    }
+    if (!booksRes.error && booksRes.data) setLibraryBooks((booksRes.data as LibraryBook[]) ?? []);
+    if (!libReqRes.error && libReqRes.data) {
+      setLibraryRequests((libReqRes.data as LibraryRequest[]) ?? []);
+    }
+    if (!libSugRes.error && libSugRes.data) {
+      setLibrarySuggestions((libSugRes.data as LibraryBookSuggestion[]) ?? []);
+    }
+    if (!dealersRes.error && dealersRes.data) {
+      setShowDealers((dealersRes.data as ShowDealer[]) ?? []);
+    }
+    if (!galleryRes.error && galleryRes.data) {
+      setGalleryPhotos((galleryRes.data as GalleryPhoto[]) ?? []);
+    }
     if (!emailStatusRes.error && emailStatusRes.data) {
       if (typeof emailStatusRes.data.providerConfigured === 'boolean') {
         setEmailProviderConfigured(emailStatusRes.data.providerConfigured);
@@ -429,8 +501,12 @@ export default function AdminPortal() {
   }, []);
 
   useEffect(() => {
-    if (role === 'admin') {
-      refreshAllData();
+    if (isOfficerRole(role)) {
+      const allowed = OFFICER_ALLOWED_TABS[role];
+      if (!allowed.includes(activeTab)) {
+        setActiveTab(allowed[0]);
+      }
+      refreshAllData(role);
     }
   }, [role]);
 
@@ -470,9 +546,9 @@ export default function AdminPortal() {
     setLoginPassword('');
     setLoggingIn(false);
 
-    if (info.role !== 'admin') {
+    if (!isOfficerRole(info.role)) {
       setLoginError(
-        'This account does not have administrator privileges. Sign in with an Executive Admin account.'
+        'This account does not have Executive officer privileges. Sign in with an authorized Executive account.'
       );
     }
   }
@@ -537,6 +613,7 @@ export default function AdminPortal() {
       return;
     }
 
+    const publishedTitle = nlTitle.trim();
     setNlTitle('');
     setNlLabel('');
     setNlSummary('');
@@ -544,6 +621,11 @@ export default function AdminPortal() {
     const fileInput = document.getElementById('nl-pdf-input') as HTMLInputElement | null;
     if (fileInput) fileInput.value = '';
     setUploadingNl(false);
+    setLastUploadedNlTitle(publishedTitle);
+    await logAdminAction(supabase, 'upload_newsletter', 'newsletter', publishedTitle, {
+      year: yearNum,
+      month: monthNum,
+    });
     notify('success', 'Newsletter PDF uploaded and published to the Members Area.');
     await refreshAllData();
   }
@@ -561,6 +643,7 @@ export default function AdminPortal() {
           return;
         }
         await supabase.storage.from('newsletters').remove([item.storage_path]);
+        await logAdminAction(supabase, 'delete_newsletter', 'newsletter', item.title);
         notify('success', `Deleted newsletter "${item.title}".`);
         await refreshAllData();
       },
@@ -1061,6 +1144,11 @@ export default function AdminPortal() {
     [members]
   );
 
+  const pendingApplicationsCount = useMemo(
+    () => applications.filter((a) => a.status === 'submitted').length,
+    [applications]
+  );
+
   const pendingBulletinCount = useMemo(
     () => bulletinPosts.filter((p) => p.status === 'pending').length,
     [bulletinPosts]
@@ -1211,21 +1299,36 @@ export default function AdminPortal() {
     });
   }
 
+  function requestDeleteApplication(app: MembershipApplication) {
+    setPendingDelete({
+      title: 'Delete Membership Application?',
+      message: `Permanently delete the ${app.application_type} submission from ${app.full_name} (${app.membership_tier})?`,
+      onConfirm: async () => {
+        const supabase = getSupabaseClient();
+        if (!supabase) return;
+        const { error } = await supabase
+          .from('membership_applications')
+          .delete()
+          .eq('id', app.id);
+        if (error) {
+          notify('error', `Could not delete application: ${error.message}`);
+          return;
+        }
+        await logAdminAction(
+          supabase,
+          'delete_membership_application',
+          'application',
+          `${app.full_name} (${app.membership_tier})`
+        );
+        notify('success', `Deleted application from ${app.full_name}.`);
+        await refreshAllData();
+      },
+    });
+  }
+
   function handleTabKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    const tabs: AdminTab[] = [
-      'newsletters',
-      'bulletin',
-      'members',
-      'library',
-      'meetings',
-      'gallery',
-      'notices',
-      'inbox',
-      'emails',
-      'resources',
-      'content',
-      'board',
-    ];
+    if (!isOfficerRole(role)) return;
+    const tabs: AdminTab[] = [...OFFICER_ALLOWED_TABS[role]];
     const idx = tabs.indexOf(activeTab);
     if (e.key === 'ArrowRight') {
       e.preventDefault();
@@ -1265,16 +1368,16 @@ export default function AdminPortal() {
     );
   }
 
-  // Signed in as non-admin (e.g., shared member account)
-  if (userId && role !== 'admin') {
+  // Signed in as non-officer (e.g., regular member account)
+  if (userId && !isOfficerRole(role)) {
     return (
       <div className="archival-card p-8 max-w-2xl mx-auto space-y-4 border-t-4 border-t-crimson-700">
         <h2 className="font-serif text-2xl font-bold text-navy-900">
-          Administrator Account Required
+          Executive Officer Account Required
         </h2>
         <p className="text-ink-700">
           You are currently signed in as <strong>{userEmail}</strong> (role:{' '}
-          <code>{role ?? 'unassigned'}</code>), which does not have Executive Admin access.
+          <code>{role ?? 'unassigned'}</code>), which does not have Executive portal access.
         </p>
         <div className="flex flex-wrap gap-3 pt-2">
           <button
@@ -1282,7 +1385,7 @@ export default function AdminPortal() {
             onClick={handleSignOut}
             className="min-h-[44px] px-5 py-2.5 rounded-md bg-navy-900 text-white font-semibold text-sm hover:bg-navy-800 cursor-pointer"
           >
-            Sign Out &amp; Sign In as Admin
+            Sign Out &amp; Sign In as Officer
           </button>
           <a
             href={withBase('/members')}
@@ -1296,7 +1399,7 @@ export default function AdminPortal() {
   }
 
   // Admin Login Form
-  if (role !== 'admin') {
+  if (!isOfficerRole(role)) {
     return (
       <section
         aria-labelledby="admin-login-heading"
@@ -1396,7 +1499,12 @@ export default function AdminPortal() {
         <div className="flex items-center gap-3">
           <Shield className="w-5 h-5 text-bronze-700 shrink-0" aria-hidden="true" />
           <div className="text-sm">
-            <p className="font-bold text-navy-900">Executive Admin Dashboard</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-bold text-navy-900">Executive Portal</p>
+              <span className="text-[11px] font-bold uppercase tracking-wider bg-navy-900 text-gold-300 px-2 py-0.5 rounded-full">
+                {OFFICER_ROLE_LABELS[role]}
+              </span>
+            </div>
             <p className="text-xs text-ink-600">Signed in as {userEmail}</p>
           </div>
         </div>
@@ -1497,6 +1605,12 @@ export default function AdminPortal() {
             },
             { id: 'members', label: 'Members', Icon: UserCheck, badge: pendingMembersCount },
             {
+              id: 'applications',
+              label: 'Applications',
+              Icon: ClipboardCheck,
+              badge: pendingApplicationsCount,
+            },
+            {
               id: 'library',
               label: 'Club Library',
               Icon: BookMarked,
@@ -1510,8 +1624,11 @@ export default function AdminPortal() {
             { id: 'resources', label: 'Resources', Icon: Link2, badge: 0 },
             { id: 'content', label: 'Site Content & Media', Icon: SlidersHorizontal, badge: 0 },
             { id: 'board', label: 'Executive Board', Icon: Users, badge: 0 },
+            { id: 'audit', label: 'Audit Log', Icon: History, badge: 0 },
           ] as const
-        ).map(({ id, label, Icon, badge }) => (
+        )
+          .filter(({ id }) => OFFICER_ALLOWED_TABS[role].includes(id))
+          .map(({ id, label, Icon, badge }) => (
           <button
             key={id}
             type="button"
@@ -1663,6 +1780,24 @@ export default function AdminPortal() {
           >
             {uploadingNl ? 'Uploading PDF…' : 'Upload & Publish Newsletter'}
           </button>
+
+          {lastUploadedNlTitle && OFFICER_ALLOWED_TABS[role].includes('emails') && (
+            <button
+              type="button"
+              onClick={() => {
+                setBroadcastDraft({
+                  templateType: 'bison_tales',
+                  subject: `New Issue Available: ${lastUploadedNlTitle}`,
+                  body: `Hello MCC Members,\n\n"${lastUploadedNlTitle}" is now live in the Manitoba Coin Club Members Area! Sign in anytime to read online or download the PDF.\n\nSee you at our next monthly meeting at the Winnipeg Royal Canadian Mint.`,
+                });
+                setLastUploadedNlTitle(null);
+                setActiveTab('emails');
+              }}
+              className="w-full min-h-[42px] px-4 py-2 rounded-md border border-gold-400 bg-gold-100/70 text-navy-900 font-bold text-xs hover:bg-gold-100 cursor-pointer"
+            >
+              Notify Opted-In Members About “{lastUploadedNlTitle}” &rarr;
+            </button>
+          )}
         </form>
 
         <div className="lg:col-span-7 archival-card p-6 space-y-4">
@@ -1727,12 +1862,30 @@ export default function AdminPortal() {
       >
         <MembersTab
           currentAdminId={userId}
+          currentUserRole={role}
           currentWinnipegYear={currentWinnipegYear}
           members={members}
           enforcementRuns={enforcementRuns}
           onNotify={notify}
           onRefresh={refreshAllData}
           onRequestDelete={requestDeleteMember}
+        />
+      </section>
+
+      {/* PANEL 1c-2: ONLINE MEMBERSHIP APPLICATIONS (#10) */}
+      <section
+        id="admin-panel-applications"
+        role="tabpanel"
+        aria-labelledby="admin-tab-applications"
+        hidden={activeTab !== 'applications'}
+      >
+        <ApplicationsTab
+          applications={applications}
+          members={members}
+          currentWinnipegYear={currentWinnipegYear}
+          onNotify={notify}
+          onRefresh={refreshAllData}
+          onRequestDelete={requestDeleteApplication}
         />
       </section>
 
@@ -2590,12 +2743,15 @@ export default function AdminPortal() {
         hidden={activeTab !== 'emails'}
       >
         <EmailAlertsTab
+          currentUserRole={role}
           settings={emailSettings}
           providerConfigured={emailProviderConfigured}
           fromEmail={emailFromAddress}
           logs={emailLogs}
           members={members}
           currentWinnipegYear={currentWinnipegYear}
+          initialBroadcastDraft={broadcastDraft}
+          onClearBroadcastDraft={() => setBroadcastDraft(null)}
           onChange={setEmailSettings}
           onNotify={notify}
           onRefresh={refreshAllData}
@@ -2992,6 +3148,16 @@ export default function AdminPortal() {
             {savingBoard ? 'Saving Roster…' : 'Save Executive Board Roster'}
           </button>
         </form>
+      </section>
+
+      {/* PANEL 6: EXECUTIVE ACTIVITY AUDIT LOG (#8 — Full Admin Only) */}
+      <section
+        id="admin-panel-audit"
+        role="tabpanel"
+        aria-labelledby="admin-tab-audit"
+        hidden={activeTab !== 'audit'}
+      >
+        <AuditLogTab logs={auditLogs} />
       </section>
 
       {/* Native <dialog> Delete Confirmation */}

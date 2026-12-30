@@ -147,6 +147,94 @@ async function notifyAdminNewSignup(
   }
 }
 
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function generateSixDigitCode(): string {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return String(buf[0] % 1_000_000).padStart(6, "0");
+}
+
+async function sendResetCodeEmail(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  to: string,
+  displayName: string,
+  username: string,
+  code: string
+) {
+  const subject = "Manitoba Coin Club — Password Reset Code";
+  const apiKey = Deno.env.get("RESEND_API_KEY")?.trim() || "";
+  const fromEmail = formatFromEmail(Deno.env.get("MCC_FROM_EMAIL"));
+  const contactUrl = getContactFormUrl();
+  const safeContactUrl = escapeHtml(contactUrl);
+
+  if (!apiKey) {
+    await supabaseAdmin.from("email_notifications_log").insert({
+      event_type: "password_reset_code",
+      recipient_email: to,
+      subject,
+      status: "queued_no_provider",
+      error_message: "RESEND_API_KEY secret is not configured yet in Supabase Edge Function secrets.",
+    });
+    return;
+  }
+
+  const html = `
+    <div style="font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1c2733;font-size:15px;line-height:1.6;max-width:600px;">
+      <p>Hello ${escapeHtml(displayName)},</p>
+      <p>We received a request to reset the password for your Manitoba Coin Club Members Area account (<strong>@${escapeHtml(username)}</strong>).</p>
+      <p style="margin:20px 0;">Enter this 6-digit verification code on the Members Area sign-in page:</p>
+      <div style="display:inline-block;padding:12px 24px;background:#102136;color:#dfc075;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:28px;font-weight:700;letter-spacing:0.25em;border-radius:8px;">
+        ${escapeHtml(code)}
+      </div>
+      <p style="margin-top:20px;font-size:14px;color:#4c5a69;">This code expires in <strong>15 minutes</strong>. If you did not request a password reset, you can safely ignore this email—your password will remain unchanged.</p>
+      <div style="margin-top:24px;padding:14px 16px;background:#f9f7f2;border:1px solid #e4dccb;border-left:4px solid #825d1a;border-radius:6px;font-size:13px;line-height:1.55;color:#334150;">
+        <p style="margin:0 0 6px 0;font-weight:700;color:#102136;">Please do not reply to this automated email.</p>
+        <p style="margin:0;">
+          This no-reply address is not monitored. Instead, please email
+          <a href="mailto:coins@jacksongordon.ca" style="color:#6b4c14;font-weight:600;">coins@jacksongordon.ca</a>,
+          <a href="mailto:president@manitobacoinclub.org" style="color:#6b4c14;font-weight:600;">president@manitobacoinclub.org</a>,
+          or reach us via our
+          <a href="${safeContactUrl}" style="color:#102136;font-weight:700;">online Contact Form</a>.
+        </p>
+      </div>
+    </div>
+  `.trim();
+
+  const text = `Hello ${displayName},\n\nWe received a request to reset the password for your Manitoba Coin Club account (@${username}).\n\nYour 6-digit verification code: ${code}\n\nThis code expires in 15 minutes. If you did not request this, you can safely ignore this email.\n\n---\nPlease do not reply to this automated email — this no-reply address is not monitored.\nInstead, please email coins@jacksongordon.ca, president@manitobacoinclub.org, or use our Contact Form:\n${contactUrl}`;
+
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from: fromEmail,
+      to: [to],
+      subject,
+      html,
+      text,
+    }),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
+  await supabaseAdmin.from("email_notifications_log").insert({
+    event_type: "password_reset_code",
+    recipient_email: to,
+    subject,
+    status: res.ok ? "sent" : "failed",
+    provider_message_id: res.ok ? (data?.id ?? null) : null,
+    error_message: res.ok ? null : (data?.message || `HTTP ${res.status}`),
+  });
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -421,6 +509,7 @@ Deno.serve(async (req: Request) => {
         typeof payload?.displayName === "string" ? payload.displayName.trim() : "";
       const contactEmail =
         typeof payload?.contactEmail === "string" ? payload.contactEmail.trim().toLowerCase() : "";
+      const hasBroadcastOptIn = typeof payload?.emailBroadcastOptIn === "boolean";
 
       if (displayName.length < 2 || displayName.length > 80) {
         return jsonResponse({ error: "Display name must be 2–80 characters." }, 400);
@@ -429,12 +518,17 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: "Please enter a valid email address (or leave it blank)." }, 400);
       }
 
+      const profilePatch: Record<string, unknown> = {
+        display_name: displayName,
+        contact_email: contactEmail || null,
+      };
+      if (hasBroadcastOptIn) {
+        profilePatch.email_broadcast_opt_in = payload.emailBroadcastOptIn;
+      }
+
       const { error: updateErr } = await supabaseAdmin
         .from("member_profiles")
-        .update({
-          display_name: displayName,
-          contact_email: contactEmail || null,
-        })
+        .update(profilePatch)
         .eq("user_id", caller.id);
 
       if (updateErr) {
@@ -462,7 +556,202 @@ Deno.serve(async (req: Request) => {
           .eq("requester_id", caller.id),
       ]);
 
-      return jsonResponse({ success: true, displayName, contactEmail: contactEmail || null }, 200);
+      return jsonResponse(
+        {
+          success: true,
+          displayName,
+          contactEmail: contactEmail || null,
+          ...(hasBroadcastOptIn ? { emailBroadcastOptIn: payload.emailBroadcastOptIn } : {}),
+        },
+        200
+      );
+    }
+
+    // =========================================================================
+    // SELF-SERVICE: REQUEST PASSWORD RESET CODE (#1)
+    // =========================================================================
+    if (action === "request_password_reset") {
+      const genericMessage =
+        "If an account with a contact email matches what you entered, a 6-digit reset code has been sent.";
+      const identifierRaw =
+        typeof payload?.identifier === "string" ? payload.identifier.trim() : "";
+
+      if (!identifierRaw) {
+        return jsonResponse({ error: "Please enter your username or email address." }, 400);
+      }
+
+      let profile: {
+        user_id: string;
+        username: string;
+        display_name: string;
+        contact_email: string | null;
+      } | null = null;
+
+      if (identifierRaw.includes("@")) {
+        const { data } = await supabaseAdmin
+          .from("member_profiles")
+          .select("user_id, username, display_name, contact_email")
+          .ilike("contact_email", identifierRaw.toLowerCase())
+          .limit(1)
+          .maybeSingle();
+        profile = data;
+      } else {
+        const { data } = await supabaseAdmin
+          .from("member_profiles")
+          .select("user_id, username, display_name, contact_email")
+          .ilike("username", normalizeUsername(identifierRaw))
+          .limit(1)
+          .maybeSingle();
+        profile = data;
+      }
+
+      if (profile && profile.contact_email && EMAIL_RE.test(profile.contact_email)) {
+        const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+        const { data: recentCodes } = await supabaseAdmin
+          .from("password_reset_codes")
+          .select("id, created_at")
+          .eq("user_id", profile.user_id)
+          .gte("created_at", oneHourAgo)
+          .order("created_at", { ascending: false });
+
+        const list = recentCodes ?? [];
+        const tooSoon =
+          list.length > 0 && Date.now() - new Date(list[0].created_at).getTime() < 60 * 1000;
+        const tooMany = list.length >= 5;
+
+        if (!tooSoon && !tooMany) {
+          const code = generateSixDigitCode();
+          const codeHash = await sha256Hex(`${code}:${profile.user_id}:${serviceRoleKey}`);
+          const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+          await supabaseAdmin
+            .from("password_reset_codes")
+            .update({ used_at: new Date().toISOString() })
+            .eq("user_id", profile.user_id)
+            .is("used_at", null);
+
+          const { error: insertErr } = await supabaseAdmin.from("password_reset_codes").insert({
+            user_id: profile.user_id,
+            code_hash: codeHash,
+            expires_at: expiresAt,
+          });
+
+          if (!insertErr) {
+            await sendResetCodeEmail(
+              supabaseAdmin,
+              profile.contact_email,
+              profile.display_name,
+              profile.username,
+              code
+            );
+          }
+        }
+      }
+
+      return jsonResponse({ success: true, message: genericMessage }, 200);
+    }
+
+    // =========================================================================
+    // SELF-SERVICE: CONFIRM PASSWORD RESET WITH 6-DIGIT CODE (#1)
+    // =========================================================================
+    if (action === "confirm_password_reset") {
+      const identifierRaw =
+        typeof payload?.identifier === "string" ? payload.identifier.trim() : "";
+      const code = typeof payload?.code === "string" ? payload.code.trim() : "";
+      const newPassword = typeof payload?.newPassword === "string" ? payload.newPassword : "";
+
+      if (!identifierRaw) {
+        return jsonResponse({ error: "Please enter your username or email address." }, 400);
+      }
+      if (!/^\d{6}$/.test(code)) {
+        return jsonResponse({ error: "Please enter the 6-digit verification code from your email." }, 400);
+      }
+      if (newPassword.length < 8 || newPassword.length > 128) {
+        return jsonResponse(
+          { error: "New password must be between 8 and 128 characters long." },
+          400
+        );
+      }
+
+      let profile: { user_id: string } | null = null;
+      if (identifierRaw.includes("@")) {
+        const { data } = await supabaseAdmin
+          .from("member_profiles")
+          .select("user_id")
+          .ilike("contact_email", identifierRaw.toLowerCase())
+          .limit(1)
+          .maybeSingle();
+        profile = data;
+      } else {
+        const { data } = await supabaseAdmin
+          .from("member_profiles")
+          .select("user_id")
+          .ilike("username", normalizeUsername(identifierRaw))
+          .limit(1)
+          .maybeSingle();
+        profile = data;
+      }
+
+      if (!profile) {
+        return jsonResponse(
+          { error: "Reset code is invalid or has expired. Please request a new code." },
+          400
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      const { data: codeRow } = await supabaseAdmin
+        .from("password_reset_codes")
+        .select("*")
+        .eq("user_id", profile.user_id)
+        .is("used_at", null)
+        .gt("expires_at", nowIso)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (!codeRow) {
+        return jsonResponse(
+          { error: "Reset code is invalid or has expired. Please request a new code." },
+          400
+        );
+      }
+
+      const nextAttempts = (codeRow.attempts ?? 0) + 1;
+      const expectedHash = await sha256Hex(`${code}:${profile.user_id}:${serviceRoleKey}`);
+
+      if (expectedHash !== codeRow.code_hash) {
+        if (nextAttempts >= 5) {
+          await supabaseAdmin
+            .from("password_reset_codes")
+            .update({ attempts: nextAttempts, used_at: nowIso })
+            .eq("id", codeRow.id);
+          return jsonResponse(
+            { error: "Too many incorrect attempts. Please request a new code." },
+            429
+          );
+        }
+        await supabaseAdmin
+          .from("password_reset_codes")
+          .update({ attempts: nextAttempts })
+          .eq("id", codeRow.id);
+        return jsonResponse({ error: "Incorrect verification code." }, 400);
+      }
+
+      await supabaseAdmin
+        .from("password_reset_codes")
+        .update({ used_at: nowIso })
+        .eq("id", codeRow.id);
+
+      const { error: pwErr } = await supabaseAdmin.auth.admin.updateUserById(profile.user_id, {
+        password: newPassword,
+      });
+
+      if (pwErr) {
+        return jsonResponse({ error: pwErr.message }, 500);
+      }
+
+      return jsonResponse({ success: true }, 200);
     }
 
     // =========================================================================

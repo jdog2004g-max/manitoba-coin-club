@@ -711,7 +711,7 @@ export default function ExecutiveProposalDeck() {
                 <span className="font-semibold text-gold-300">
                   Live Preview — Executive Admin Portal (/admin/)
                 </span>
-                <span className="text-navy-100/75">12 Organized Management Tabs</span>
+                <span className="text-navy-100/75">14 Role-Scoped Management Tabs</span>
               </div>
               <img
                 src={withBase('/images/proposal/admin.png')}
@@ -727,12 +727,12 @@ export default function ExecutiveProposalDeck() {
               </p>
               <ul className="grid gap-2 text-sm text-ink-700 list-none p-0 m-0">
                 {[
-                  ['Newsletters & Member Docs', 'Upload monthly Bison Tales PDFs, minutes & auction lists'],
-                  ['Meetings & Annual Show', 'Edit dates, speakers, show posters & confirmed dealers'],
-                  ['Bulletin & Library Queues', 'Approve posts (with custom expiry) & pack book requests'],
-                  ['Photo Gallery & Resources', 'Upload club photos and add/edit collector links anytime'],
-                  ['Private Executive Inbox', 'Read & track visitor, membership, and dealer inquiries'],
-                  ['Board & Site Content', 'Update officers, dues tiers, venue notes & club crest live'],
+                  ['Officer Role Scopes', 'Full Admin, Treasurer, Librarian & Editor + read-only Audit Log'],
+                  ['Applications & Renewals', 'Online join/renewal form queue + 1-click dues recording'],
+                  ['Email Broadcasts & Alerts', '1-click Bison Tales / weather cancellation blasts + auto-reminders'],
+                  ['Bulletin & Library Queues', 'Approve posts (custom expiry), borrow requests & wishlist'],
+                  ['Public Tools & Guide', 'Inherited Coins guide, Silver Melt Calculator & grading chart'],
+                  ['Member Self-Service', 'Wallet membership card + email forgot-password reset codes'],
                 ].map(([title, desc]) => (
                   <li key={title} className="archival-card px-3.5 py-2.5 flex items-start gap-2.5">
                     <CheckCircle2

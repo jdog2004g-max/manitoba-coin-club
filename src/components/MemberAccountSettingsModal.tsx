@@ -19,6 +19,9 @@ export default function MemberAccountSettingsModal({
 
   const [displayName, setDisplayName] = useState(profile?.display_name ?? '');
   const [contactEmail, setContactEmail] = useState(profile?.contact_email ?? '');
+  const [emailBroadcastOptIn, setEmailBroadcastOptIn] = useState(
+    profile?.email_broadcast_opt_in !== false
+  );
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState('');
@@ -39,6 +42,7 @@ export default function MemberAccountSettingsModal({
   useEffect(() => {
     setDisplayName(profile?.display_name ?? '');
     setContactEmail(profile?.contact_email ?? '');
+    setEmailBroadcastOptIn(profile?.email_broadcast_opt_in !== false);
   }, [profile, open]);
 
   useEffect(() => {
@@ -77,6 +81,7 @@ export default function MemberAccountSettingsModal({
       action: 'update_my_profile',
       displayName: displayName.trim(),
       contactEmail: contactEmail.trim(),
+      emailBroadcastOptIn,
     });
     setSavingProfile(false);
 
@@ -86,7 +91,7 @@ export default function MemberAccountSettingsModal({
     }
 
     await onProfileUpdated();
-    setFeedback({ kind: 'success', text: 'Your display name and contact email have been updated.' });
+    setFeedback({ kind: 'success', text: 'Your profile and email preferences have been updated.' });
   }
 
   async function handleChangePassword(e: SyntheticEvent<HTMLFormElement>) {
@@ -215,6 +220,20 @@ export default function MemberAccountSettingsModal({
                 />
               </div>
             </div>
+
+            <label className="flex items-start gap-2.5 text-sm text-navy-900 cursor-pointer bg-parchment-50 border border-parchment-200 rounded-md p-3">
+              <input
+                type="checkbox"
+                checked={emailBroadcastOptIn}
+                onChange={(e) => setEmailBroadcastOptIn(e.target.checked)}
+                className="w-5 h-5 mt-0.5 shrink-0"
+              />
+              <span>
+                <strong>Receive club email broadcasts</strong> (new <em>Bison Tales</em> issues,
+                weather/meeting cancellations, and member-wide notices). Password resets and
+                essential account notices are always delivered.
+              </span>
+            </label>
 
             <button
               type="submit"

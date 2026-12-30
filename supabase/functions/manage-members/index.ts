@@ -9,6 +9,33 @@ const corsHeaders = {
 
 const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,29}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const VALID_ROLES = new Set(["member", "admin", "treasurer", "librarian", "editor"]);
+const OFFICER_ROLES = new Set(["admin", "treasurer", "librarian", "editor"]);
+
+async function writeAuditLog(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  actorUserId: string,
+  actorUsername: string,
+  actorRole: string,
+  actionType: string,
+  targetType: string,
+  targetLabel: string,
+  details: Record<string, unknown> = {}
+) {
+  try {
+    await supabaseAdmin.from("admin_audit_logs").insert({
+      actor_user_id: actorUserId,
+      actor_username: actorUsername,
+      actor_role: actorRole,
+      action_type: actionType,
+      target_type: targetType,
+      target_label: targetLabel.slice(0, 200),
+      details,
+    });
+  } catch {
+    // Non-blocking audit log write
+  }
+}
 
 function jsonResponse(body: Record<string, unknown>, status: number) {
   return new Response(JSON.stringify(body), {
@@ -189,14 +216,25 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Invalid or expired session." }, 401);
     }
 
-    const { data: callerRole, error: roleError } = await supabaseAdmin
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", caller.id)
-      .maybeSingle();
+    const [callerRoleRes, callerProfileRes] = await Promise.all([
+      supabaseAdmin
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", caller.id)
+        .maybeSingle(),
+      supabaseAdmin
+        .from("member_profiles")
+        .select("username")
+        .eq("user_id", caller.id)
+        .maybeSingle(),
+    ]);
 
-    if (roleError || callerRole?.role !== "admin") {
-      return jsonResponse({ error: "Forbidden: administrator privileges required." }, 403);
+    const callerRoleName = callerRoleRes.data?.role ?? "";
+    const callerUsername = callerProfileRes.data?.username ?? (callerRoleName || "officer");
+    const isFullAdmin = callerRoleName === "admin";
+
+    if (callerRoleRes.error || (callerRoleName !== "admin" && callerRoleName !== "treasurer")) {
+      return jsonResponse({ error: "Forbidden: administrator or treasurer privileges required." }, 403);
     }
 
     const payload = await req.json().catch(() => null);
@@ -258,7 +296,7 @@ Deno.serve(async (req: Request) => {
           display_name: mp.display_name,
           contact_email: mp.contact_email,
           status: mp.status,
-          role: (roleMap.get(mp.user_id) ?? "member") as "member" | "admin",
+          role: (roleMap.get(mp.user_id) ?? "member") as "member" | "admin" | "treasurer" | "librarian" | "editor",
           approved_at: mp.approved_at,
           admin_notes: mp.admin_notes,
           dues_paid_through_year: mp.dues_paid_through_year ?? null,
@@ -267,6 +305,8 @@ Deno.serve(async (req: Request) => {
           dues_payment_method: mp.dues_payment_method ?? null,
           dues_exempt: Boolean(mp.dues_exempt),
           auto_suspended_for_year: mp.auto_suspended_for_year ?? null,
+          member_number: mp.member_number ?? null,
+          email_broadcast_opt_in: mp.email_broadcast_opt_in !== false,
           created_at: mp.created_at,
           last_sign_in_at: authInfo?.last_sign_in_at ?? null,
           posts_last_7_days: weeklyPostsMap.get(mp.user_id) ?? 0,
@@ -302,13 +342,21 @@ Deno.serve(async (req: Request) => {
       const contactEmail =
         typeof payload?.contactEmail === "string" ? payload.contactEmail.trim().toLowerCase() : "";
       const password = typeof payload?.password === "string" ? payload.password : "";
-      const role = payload?.role === "admin" ? "admin" : "member";
+      const rawRole = typeof payload?.role === "string" ? payload.role.trim().toLowerCase() : "member";
+      const role = VALID_ROLES.has(rawRole) ? rawRole : "member";
+      if (!isFullAdmin && role !== "member") {
+        return jsonResponse({ error: "Only Full Admins can assign Executive officer roles." }, 403);
+      }
       const status =
         payload?.status === "pending" || payload?.status === "suspended"
           ? payload.status
           : "active";
       const adminNotes =
         typeof payload?.adminNotes === "string" ? payload.adminNotes.trim() : "";
+      const memberNumber =
+        typeof payload?.memberNumber === "string"
+          ? payload.memberNumber.trim().slice(0, 30) || null
+          : null;
 
       const parsedPaidYear = parseOptionalYear(payload?.duesPaidThroughYear);
       if (!parsedPaidYear.valid) {
@@ -320,7 +368,7 @@ Deno.serve(async (req: Request) => {
           ? payload.duesPaymentMethod.trim().slice(0, 60)
           : "";
       const duesExempt =
-        typeof payload?.duesExempt === "boolean" ? payload.duesExempt : role === "admin";
+        typeof payload?.duesExempt === "boolean" ? payload.duesExempt : OFFICER_ROLES.has(role);
 
       if (!USERNAME_RE.test(username)) {
         return jsonResponse(
@@ -392,12 +440,24 @@ Deno.serve(async (req: Request) => {
         dues_paid_at: parsedPaidYear.value ? new Date().toISOString() : null,
         dues_exempt: duesExempt,
         auto_suspended_for_year: null,
+        member_number: memberNumber,
       });
 
       if (profileErr) {
         await supabaseAdmin.auth.admin.deleteUser(newUserId);
         return jsonResponse({ error: profileErr.message }, 500);
       }
+
+      await writeAuditLog(
+        supabaseAdmin,
+        caller.id,
+        callerUsername,
+        callerRoleName,
+        "create_member",
+        "member",
+        `@${username} (${displayName})`,
+        { role, status, member_number: memberNumber, dues_paid_through_year: parsedPaidYear.value }
+      );
 
       return jsonResponse({ success: true, userId: newUserId, username }, 201);
     }
@@ -471,6 +531,17 @@ Deno.serve(async (req: Request) => {
           parsedPaidYear.value
         );
       }
+
+      await writeAuditLog(
+        supabaseAdmin,
+        caller.id,
+        callerUsername,
+        callerRoleName,
+        "record_dues_payment",
+        "member",
+        `@${existingProfile.username} (${existingProfile.display_name})`,
+        { paid_through_year: parsedPaidYear.value, tier: duesTier, method: paymentMethod }
+      );
 
       return jsonResponse(
         {
@@ -550,6 +621,17 @@ Deno.serve(async (req: Request) => {
         }
       }
 
+      await writeAuditLog(
+        supabaseAdmin,
+        caller.id,
+        callerUsername,
+        callerRoleName,
+        "bulk_mark_paid",
+        "member",
+        `${updatedCount} member account(s)`,
+        { paid_through_year: parsedPaidYear.value, tier, method: paymentMethod }
+      );
+
       return jsonResponse(
         { success: true, updatedCount, paidThroughYear: parsedPaidYear.value },
         200
@@ -567,7 +649,10 @@ Deno.serve(async (req: Request) => {
       const targetYear = parsedTarget.value ?? currentWinnipegYear;
 
       const [rolesRes, activeMembersRes] = await Promise.all([
-        supabaseAdmin.from("user_roles").select("user_id").eq("role", "admin"),
+        supabaseAdmin
+          .from("user_roles")
+          .select("user_id")
+          .in("role", ["admin", "treasurer", "librarian", "editor"]),
         supabaseAdmin
           .from("member_profiles")
           .select("user_id, username, dues_paid_through_year, dues_exempt")
@@ -614,6 +699,17 @@ Deno.serve(async (req: Request) => {
         run_at: runAt,
       });
 
+      await writeAuditLog(
+        supabaseAdmin,
+        caller.id,
+        callerUsername,
+        callerRoleName,
+        "enforce_unpaid_suspension",
+        "dues",
+        `${targetYear} suspension run`,
+        { suspended_count: suspendedUsernames.length }
+      );
+
       return jsonResponse(
         {
           success: true,
@@ -651,20 +747,54 @@ Deno.serve(async (req: Request) => {
           ? payload.status
           : existingProfile.status;
 
-      const nextRole =
-        payload?.role === "admin" || payload?.role === "member" ? payload.role : undefined;
+      const { data: targetRoleRow } = await supabaseAdmin
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", targetUserId)
+        .maybeSingle();
+      const existingRole = targetRoleRow?.role ?? "member";
+
+      const rawNextRole = typeof payload?.role === "string" ? payload.role.trim().toLowerCase() : "";
+      const nextRole = rawNextRole && VALID_ROLES.has(rawNextRole) ? rawNextRole : undefined;
+
+      if (nextRole && nextRole !== existingRole && !isFullAdmin) {
+        return jsonResponse({ error: "Only Full Admins can change Executive officer roles." }, 403);
+      }
+      if (!isFullAdmin && existingRole === "admin") {
+        return jsonResponse({ error: "Treasurers cannot modify Full Admin accounts." }, 403);
+      }
 
       if (targetUserId === caller.id) {
-        if (nextRole === "member") {
+        if (nextRole && nextRole !== "admin" && isFullAdmin) {
           return jsonResponse(
-            { error: "You cannot remove administrator privileges from your own account." },
+            { error: "You cannot remove Full Admin privileges from your own account." },
             400
           );
         }
         if (nextStatus !== "active") {
-          return jsonResponse({ error: "You cannot suspend your own administrator account." }, 400);
+          return jsonResponse({ error: "You cannot suspend your own account." }, 400);
         }
       }
+
+      if (existingRole === "admin" && nextRole && nextRole !== "admin") {
+        const { count: adminCount } = await supabaseAdmin
+          .from("user_roles")
+          .select("user_id", { count: "exact", head: true })
+          .eq("role", "admin");
+        if ((adminCount ?? 0) <= 1) {
+          return jsonResponse(
+            { error: "Cannot remove Full Admin privileges from the last Full Admin." },
+            400
+          );
+        }
+      }
+
+      const nextMemberNumber =
+        payload?.memberNumber !== undefined
+          ? (typeof payload.memberNumber === "string"
+              ? payload.memberNumber.trim().slice(0, 30) || null
+              : null)
+          : existingProfile.member_number;
 
       const nextUsername =
         typeof payload?.username === "string" && payload.username.trim().length > 0
@@ -765,6 +895,7 @@ Deno.serve(async (req: Request) => {
           dues_paid_at: nextDuesPaidAt,
           dues_exempt: nextDuesExempt,
           auto_suspended_for_year: nextAutoSuspendedYear,
+          member_number: nextMemberNumber,
           approved_at: becomingActive
             ? existingProfile.approved_at ?? new Date().toISOString()
             : existingProfile.approved_at,
@@ -833,6 +964,22 @@ Deno.serve(async (req: Request) => {
         );
       }
 
+      await writeAuditLog(
+        supabaseAdmin,
+        caller.id,
+        callerUsername,
+        callerRoleName,
+        "update_member",
+        "member",
+        `@${nextUsername} (${nextDisplayName})`,
+        {
+          status: nextStatus,
+          role: nextRole ?? existingRole,
+          member_number: nextMemberNumber,
+          dues_paid_through_year: nextPaidYear,
+        }
+      );
+
       return jsonResponse({ success: true }, 200);
     }
 
@@ -850,6 +997,17 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: "New password must be 8–128 characters long." }, 400);
       }
 
+      if (!isFullAdmin) {
+        const { data: targetRole } = await supabaseAdmin
+          .from("user_roles")
+          .select("role")
+          .eq("user_id", targetUserId)
+          .maybeSingle();
+        if (targetRole?.role === "admin") {
+          return jsonResponse({ error: "Treasurers cannot reset a Full Admin password." }, 403);
+        }
+      }
+
       const { error: pwErr } = await supabaseAdmin.auth.admin.updateUserById(targetUserId, {
         password: newPassword,
       });
@@ -858,13 +1016,32 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: pwErr.message }, 500);
       }
 
+      const { data: targetProf } = await supabaseAdmin
+        .from("member_profiles")
+        .select("username, display_name")
+        .eq("user_id", targetUserId)
+        .maybeSingle();
+
+      await writeAuditLog(
+        supabaseAdmin,
+        caller.id,
+        callerUsername,
+        callerRoleName,
+        "reset_password",
+        "member",
+        targetProf ? `@${targetProf.username} (${targetProf.display_name})` : targetUserId
+      );
+
       return jsonResponse({ success: true }, 200);
     }
 
     // =========================================================================
-    // DELETE MEMBER ACCOUNT
+    // DELETE MEMBER ACCOUNT (Full Admin ONLY)
     // =========================================================================
     if (action === "delete") {
+      if (!isFullAdmin) {
+        return jsonResponse({ error: "Only Full Admins can permanently delete accounts." }, 403);
+      }
       const targetUserId = typeof payload?.userId === "string" ? payload.userId.trim() : "";
       if (!targetUserId) {
         return jsonResponse({ error: "Missing userId." }, 400);
@@ -872,6 +1049,12 @@ Deno.serve(async (req: Request) => {
       if (targetUserId === caller.id) {
         return jsonResponse({ error: "You cannot delete your own administrator account." }, 400);
       }
+
+      const { data: targetProf } = await supabaseAdmin
+        .from("member_profiles")
+        .select("username, display_name")
+        .eq("user_id", targetUserId)
+        .maybeSingle();
 
       const { data: userPosts } = await supabaseAdmin
         .from("bulletin_posts")
@@ -887,6 +1070,16 @@ Deno.serve(async (req: Request) => {
       if (deleteErr) {
         return jsonResponse({ error: deleteErr.message }, 500);
       }
+
+      await writeAuditLog(
+        supabaseAdmin,
+        caller.id,
+        callerUsername,
+        callerRoleName,
+        "delete_member",
+        "member",
+        targetProf ? `@${targetProf.username} (${targetProf.display_name})` : targetUserId
+      );
 
       return jsonResponse({ success: true }, 200);
     }

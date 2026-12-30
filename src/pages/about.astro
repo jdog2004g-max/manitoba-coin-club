@@ -4,6 +4,7 @@ import ContactInquiryForm from '@/components/ContactInquiryForm';
 import LiveBoardRoster from '@/components/LiveBoardRoster';
 import LiveHistoryNote from '@/components/LiveHistoryNote';
 import { AFFILIATIONS, CLUB_INFO, COLLECTING_AREAS, CORE_VALUES } from '@/data/clubData';
+import { withBase } from '@/lib/paths';
 ---
 
 <BaseLayout
@@ -159,6 +160,19 @@ import { AFFILIATIONS, CLUB_INFO, COLLECTING_AREAS, CORE_VALUES } from '@/data/c
             </a>
           </p>
         </article>
+      </div>
+
+      <div class="archival-card p-5 bg-gold-100/45 border-l-4 border-l-gold-400 flex flex-wrap items-center justify-between gap-4">
+        <p class="text-sm sm:text-base text-navy-900">
+          <strong>Writing about inherited or estate coins?</strong> Check our quick guide on
+          handling, silver cutoff dates, and what to bring to a club meeting first.
+        </p>
+        <a
+          href={withBase('/inherited-coins')}
+          class="inline-flex items-center min-h-[42px] px-4 py-2 rounded-md bg-navy-900 text-white text-sm font-semibold hover:bg-navy-800 no-underline shrink-0"
+        >
+          Inherited Coins Guide &rarr;
+        </a>
       </div>
 
       <!-- Built-in Supabase Contact Form (replaces legacy Jotform ad widget) -->

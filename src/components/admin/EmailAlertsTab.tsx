@@ -1,22 +1,33 @@
-import { useMemo, useState, type SyntheticEvent } from 'react';
-import { BellRing, CheckCircle2, Mail, Send, ShieldAlert } from 'lucide-react';
+import { useEffect, useMemo, useState, type SyntheticEvent } from 'react';
+import { BellRing, CheckCircle2, Mail, Megaphone, Send, ShieldAlert } from 'lucide-react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { formatShortDate } from '@/lib/dates';
 import {
   getSupabaseClient,
   invokeEdgeFunction,
+  isOfficerRole,
+  type AppRole,
   type EmailAlertSettings,
   type EmailNotificationLog,
   type ManagedMember,
 } from '@/lib/supabase';
 
+export interface BroadcastDraft {
+  subject: string;
+  body: string;
+  templateType: string;
+}
+
 interface EmailAlertsTabProps {
+  currentUserRole: AppRole;
   settings: EmailAlertSettings;
   providerConfigured: boolean;
   fromEmail: string;
   logs: EmailNotificationLog[];
   members: ManagedMember[];
   currentWinnipegYear: number;
+  initialBroadcastDraft?: BroadcastDraft | null;
+  onClearBroadcastDraft?: () => void;
   onChange: (next: EmailAlertSettings) => void;
   onNotify: (kind: 'success' | 'error', text: string) => void;
   onRefresh: () => Promise<void>;
@@ -29,27 +40,120 @@ const LOG_STATUS_STYLE: Record<EmailNotificationLog['status'], { label: string; 
 };
 
 export default function EmailAlertsTab({
+  currentUserRole,
   settings,
   providerConfigured,
   fromEmail,
   logs,
   members,
   currentWinnipegYear,
+  initialBroadcastDraft,
+  onClearBroadcastDraft,
   onChange,
   onNotify,
   onRefresh,
 }: EmailAlertsTabProps) {
+  const canManageSettings = currentUserRole === 'admin' || currentUserRole === 'treasurer';
   const [saving, setSaving] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
   const [sendingReminders, setSendingReminders] = useState(false);
   const [reminderTargetYear, setReminderTargetYear] = useState<number>(currentWinnipegYear + 1);
   const [confirmRemindersOpen, setConfirmRemindersOpen] = useState(false);
 
+  // Member Email Broadcast Composer (#3)
+  const [bcSubject, setBcSubject] = useState('');
+  const [bcBody, setBcBody] = useState('');
+  const [bcTemplateType, setBcTemplateType] = useState('custom');
+  const [sendingBroadcast, setSendingBroadcast] = useState(false);
+  const [confirmBroadcastOpen, setConfirmBroadcastOpen] = useState(false);
+
+  useEffect(() => {
+    if (initialBroadcastDraft) {
+      setBcSubject(initialBroadcastDraft.subject);
+      setBcBody(initialBroadcastDraft.body);
+      setBcTemplateType(initialBroadcastDraft.templateType);
+      onClearBroadcastDraft?.();
+    }
+  }, [initialBroadcastDraft, onClearBroadcastDraft]);
+
+  const optedInBroadcastMembers = useMemo(() => {
+    const seen = new Set<string>();
+    for (const m of members) {
+      if (m.status === 'active' && m.email_broadcast_opt_in !== false && m.contact_email) {
+        seen.add(m.contact_email.trim().toLowerCase());
+      }
+    }
+    return seen.size;
+  }, [members]);
+
+  function applyTemplate(kind: 'bison_tales' | 'weather_cancel' | 'general') {
+    setBcTemplateType(kind);
+    if (kind === 'bison_tales') {
+      setBcSubject('New Issue of Bison Tales Is Now Available');
+      setBcBody(
+        'Hello MCC Members,\n\nThe latest issue of Bison Tales has been uploaded to the Manitoba Coin Club Members Area! Sign in anytime to read or download the PDF.\n\nSee you at our next monthly meeting at the Winnipeg Royal Canadian Mint.'
+      );
+    } else if (kind === 'weather_cancel') {
+      setBcSubject('MCC Meeting Notice: Cancelled Due to Weather');
+      setBcBody(
+        'Hello MCC Members,\n\nDue to winter weather and road conditions in Winnipeg, this month’s Manitoba Coin Club meeting at the Royal Canadian Mint has been cancelled for everyone’s safety.\n\nPlease stay warm and watch the website for updates on our next gathering.'
+      );
+    } else {
+      setBcSubject('Manitoba Coin Club Announcement');
+      setBcBody('Hello MCC Members,\n\n[Write your club announcement here.]');
+    }
+  }
+
+  async function handleSendBroadcast(audience: 'test_self' | 'active_members') {
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    if (bcSubject.trim().length < 3 || bcBody.trim().length < 10) {
+      onNotify('error', 'Please enter a subject (3+ chars) and message body (10+ chars).');
+      return;
+    }
+
+    setSendingBroadcast(true);
+    const { data, error } = await invokeEdgeFunction<{
+      attempted?: number;
+      sent?: number;
+      queued?: number;
+      failed?: number;
+      providerConfigured?: boolean;
+    }>(supabase, 'send-club-email', {
+      action: 'send_broadcast',
+      audience,
+      templateType: bcTemplateType,
+      subject: bcSubject.trim(),
+      body: bcBody.trim(),
+    });
+    setSendingBroadcast(false);
+
+    if (error) {
+      onNotify('error', `Broadcast failed: ${error}`);
+      return;
+    }
+
+    if (audience === 'test_self') {
+      onNotify('success', 'Preview email sent to your address!');
+    } else {
+      onNotify(
+        'success',
+        data?.providerConfigured
+          ? `Broadcast sent to ${data.sent ?? 0} of ${data.attempted ?? 0} opted-in members${data.failed ? ` (${data.failed} failed)` : ''}.`
+          : `Broadcast logged for ${data?.queued ?? 0} opted-in members.`
+      );
+      setBcSubject('');
+      setBcBody('');
+      setBcTemplateType('custom');
+    }
+    await onRefresh();
+  }
+
   const eligibleReminderMembers = useMemo(() => {
     return members.filter(
       (m) =>
         m.status === 'active' &&
-        m.role !== 'admin' &&
+        !isOfficerRole(m.role) &&
         !m.dues_exempt &&
         (m.dues_paid_through_year ?? 0) < reminderTargetYear &&
         Boolean(m.contact_email)
@@ -203,18 +307,121 @@ export default function EmailAlertsTab({
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={sendingTest}
-          onClick={handleSendTestEmail}
-          className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-md bg-navy-900 text-white text-sm font-bold hover:bg-navy-800 disabled:opacity-60 cursor-pointer shrink-0"
-        >
-          <Send className="w-4 h-4" aria-hidden="true" />
-          {sendingTest ? 'Testing…' : 'Send Test Email'}
-        </button>
+        {canManageSettings && (
+          <button
+            type="button"
+            disabled={sendingTest}
+            onClick={handleSendTestEmail}
+            className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-md bg-navy-900 text-white text-sm font-bold hover:bg-navy-800 disabled:opacity-60 cursor-pointer shrink-0"
+          >
+            <Send className="w-4 h-4" aria-hidden="true" />
+            {sendingTest ? 'Testing…' : 'Send Test Email'}
+          </button>
+        )}
       </div>
 
-      {/* Settings & Manual Renewal Trigger */}
+      {/* Member Email Broadcast Composer (#3) */}
+      <div className="archival-card p-6 border-t-4 border-t-navy-900 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-serif text-xl font-bold text-navy-900 flex items-center gap-2">
+              <Megaphone className="w-5 h-5 text-bronze-700" aria-hidden="true" />
+              Send Club Email Broadcast
+            </h2>
+            <p className="text-sm text-ink-700 mt-0.5">
+              Send a message to all active members opted in to club broadcasts (includes automatic
+              Do-Not-Reply footer and opt-out instructions).
+              {canManageSettings && (
+                <>
+                  {' '}
+                  Currently <strong className="text-navy-900 tabular-nums">{optedInBroadcastMembers}</strong>{' '}
+                  opted-in {optedInBroadcastMembers === 1 ? 'recipient' : 'recipients'}.
+                </>
+              )}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => applyTemplate('bison_tales')}
+              className="min-h-[36px] px-3 py-1 rounded border border-parchment-300 bg-parchment-50 text-xs font-bold text-navy-900 hover:bg-parchment-100 cursor-pointer"
+            >
+              Template: New Bison Tales
+            </button>
+            <button
+              type="button"
+              onClick={() => applyTemplate('weather_cancel')}
+              className="min-h-[36px] px-3 py-1 rounded border border-parchment-300 bg-parchment-50 text-xs font-bold text-navy-900 hover:bg-parchment-100 cursor-pointer"
+            >
+              Template: Weather Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => applyTemplate('general')}
+              className="min-h-[36px] px-3 py-1 rounded border border-parchment-300 bg-parchment-50 text-xs font-bold text-navy-900 hover:bg-parchment-100 cursor-pointer"
+            >
+              Template: General
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <label htmlFor="bc-subject" className="block text-sm font-bold text-navy-900 mb-1">
+              Subject Line <span aria-hidden="true">*</span>
+            </label>
+            <input
+              id="bc-subject"
+              type="text"
+              maxLength={180}
+              value={bcSubject}
+              onChange={(e) => setBcSubject(e.target.value)}
+              placeholder="e.g., New Issue of Bison Tales Is Live!"
+              className="w-full"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="bc-body" className="block text-sm font-bold text-navy-900 mb-1">
+              Message Body <span aria-hidden="true">*</span>
+            </label>
+            <textarea
+              id="bc-body"
+              rows={5}
+              maxLength={5000}
+              value={bcBody}
+              onChange={(e) => setBcBody(e.target.value)}
+              placeholder="Write your update for Manitoba Coin Club members…"
+              className="w-full"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <button
+              type="button"
+              disabled={sendingBroadcast || bcSubject.trim().length < 3 || bcBody.trim().length < 10}
+              onClick={() => handleSendBroadcast('test_self')}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-md border border-parchment-300 bg-white text-sm font-semibold text-navy-900 hover:bg-parchment-100 disabled:opacity-50 cursor-pointer"
+            >
+              <Mail className="w-4 h-4" aria-hidden="true" />
+              Send Preview to Myself
+            </button>
+            <button
+              type="button"
+              disabled={sendingBroadcast || bcSubject.trim().length < 3 || bcBody.trim().length < 10}
+              onClick={() => setConfirmBroadcastOpen(true)}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-5 py-2 rounded-md bg-navy-900 text-white text-sm font-bold hover:bg-navy-800 disabled:opacity-50 cursor-pointer"
+            >
+              <Send className="w-4 h-4" aria-hidden="true" />
+              {sendingBroadcast ? 'Sending…' : 'Send Broadcast to Members'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Settings & Manual Renewal Trigger (Admin + Treasurer Only) */}
+      {canManageSettings && (
       <div className="grid gap-8 lg:grid-cols-12 items-start">
         <form
           onSubmit={handleSaveSettings}
@@ -379,6 +586,7 @@ export default function EmailAlertsTab({
           </button>
         </div>
       </div>
+      )}
 
       {/* Recent Email Log */}
       <div className="archival-card p-6 space-y-4">
@@ -439,6 +647,19 @@ export default function EmailAlertsTab({
         onConfirm={() => {
           setConfirmRemindersOpen(false);
           handleSendRenewalReminders();
+        }}
+      />
+      <ConfirmDialog
+        open={confirmBroadcastOpen}
+        title="Send Club Email Broadcast?"
+        message={`This will email "${bcSubject.trim()}" to all active club members who are opted in to broadcast emails. We recommend clicking "Send Preview to Myself" first to check formatting.`}
+        confirmLabel="Yes, Send Broadcast"
+        cancelLabel="Cancel"
+        destructive={false}
+        onCancel={() => setConfirmBroadcastOpen(false)}
+        onConfirm={() => {
+          setConfirmBroadcastOpen(false);
+          handleSendBroadcast('active_members');
         }}
       />
     </div>

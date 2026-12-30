@@ -71,12 +71,40 @@ function formatFromEmail(raw: string | undefined): string {
   return `Manitoba Coin Club <${val}>`;
 }
 
-function getContactFormUrl(): string {
-  const base = (
+function getSiteBaseUrl(): string {
+  return (
     Deno.env.get("MCC_SITE_URL")?.trim() ||
     "https://jdog2004g-max.github.io/manitoba-coin-club"
   ).replace(/\/+$/, "");
-  return `${base}/about#contact`;
+}
+
+function getContactFormUrl(): string {
+  return `${getSiteBaseUrl()}/about#contact`;
+}
+
+async function writeAuditLog(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  actorUserId: string | null,
+  actorUsername: string,
+  actorRole: string,
+  actionType: string,
+  targetType: string,
+  targetLabel: string,
+  details: Record<string, unknown> = {}
+) {
+  try {
+    await supabaseAdmin.from("admin_audit_logs").insert({
+      actor_user_id: actorUserId,
+      actor_username: actorUsername,
+      actor_role: actorRole,
+      action_type: actionType,
+      target_type: targetType,
+      target_label: targetLabel.slice(0, 200),
+      details,
+    });
+  } catch {
+    // Non-blocking audit log write
+  }
 }
 
 function withNoReplyFooter(htmlBody: string, textBody: string): { html: string; text: string } {
@@ -103,6 +131,8 @@ function withNoReplyFooter(htmlBody: string, textBody: string): { html: string; 
   return { html, text };
 }
 
+const OFFICER_ROLES = new Set(["admin", "treasurer", "librarian", "editor"]);
+
 async function deliverEmail(
   supabaseAdmin: ReturnType<typeof createClient>,
   params: {
@@ -111,11 +141,16 @@ async function deliverEmail(
     subject: string;
     html: string;
     text: string;
+    extraFooterHtml?: string;
+    extraFooterText?: string;
   }
 ): Promise<{ status: "sent" | "queued_no_provider" | "failed"; error?: string; id?: string }> {
   const apiKey = Deno.env.get("RESEND_API_KEY")?.trim() || "";
   const fromEmail = formatFromEmail(Deno.env.get("MCC_FROM_EMAIL"));
-  const formatted = withNoReplyFooter(params.html, params.text);
+  const formatted = withNoReplyFooter(
+    params.html + (params.extraFooterHtml ?? ""),
+    params.text + (params.extraFooterText ?? "")
+  );
 
   if (!apiKey) {
     await supabaseAdmin.from("email_notifications_log").insert({
@@ -218,35 +253,66 @@ Deno.serve(async (req: Request) => {
     async function getCallerAuth(): Promise<{
       userId: string | null;
       role: string | null;
+      username: string;
+      contactEmail: string | null;
+      isOfficer: boolean;
       isActiveMember: boolean;
     }> {
       const authHeader = req.headers.get("Authorization");
       if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        return { userId: null, role: null, isActiveMember: false };
+        return {
+          userId: null,
+          role: null,
+          username: "",
+          contactEmail: null,
+          isOfficer: false,
+          isActiveMember: false,
+        };
       }
       const token = authHeader.replace(/^Bearer\s+/i, "").trim();
       const { data } = await supabaseAdmin.auth.getUser(token);
       const user = data?.user;
-      if (!user) return { userId: null, role: null, isActiveMember: false };
+      if (!user) {
+        return {
+          userId: null,
+          role: null,
+          username: "",
+          contactEmail: null,
+          isOfficer: false,
+          isActiveMember: false,
+        };
+      }
 
       const [roleRes, profRes] = await Promise.all([
         supabaseAdmin.from("user_roles").select("role").eq("user_id", user.id).maybeSingle(),
-        supabaseAdmin.from("member_profiles").select("status").eq("user_id", user.id).maybeSingle(),
+        supabaseAdmin
+          .from("member_profiles")
+          .select("status, username, contact_email")
+          .eq("user_id", user.id)
+          .maybeSingle(),
       ]);
 
       const role = roleRes.data?.role ?? null;
+      const isOfficer = Boolean(role && OFFICER_ROLES.has(role));
       const isActiveMember =
-        role === "admin" || (role === "member" && profRes.data?.status === "active");
-      return { userId: user.id, role, isActiveMember };
+        isOfficer || (role === "member" && profRes.data?.status === "active");
+      return {
+        userId: user.id,
+        role,
+        username: profRes.data?.username ?? (role || "officer"),
+        contactEmail: profRes.data?.contact_email ?? null,
+        isOfficer,
+        isActiveMember,
+      };
     }
 
     // =========================================================================
-    // 1. ADMIN STATUS CHECK
+    // 1. OFFICER STATUS CHECK
     // =========================================================================
     if (action === "status") {
       const caller = await getCallerAuth();
-      if (caller.role !== "admin") {
-        return jsonResponse({ error: "Forbidden: administrator privileges required." }, 403);
+      if (!caller.role || !["admin", "treasurer", "editor"].includes(caller.role)) {
+        return jsonResponse({ error: "Forbidden: officer privileges required." }, 403);
       }
       const { data: logs } = await supabaseAdmin
         .from("email_notifications_log")
@@ -266,12 +332,12 @@ Deno.serve(async (req: Request) => {
     }
 
     // =========================================================================
-    // 2. ADMIN TEST EMAIL
+    // 2. ADMIN / TREASURER TEST EMAIL
     // =========================================================================
     if (action === "test_email") {
       const caller = await getCallerAuth();
-      if (caller.role !== "admin") {
-        return jsonResponse({ error: "Forbidden: administrator privileges required." }, 403);
+      if (!caller.role || !["admin", "treasurer"].includes(caller.role)) {
+        return jsonResponse({ error: "Forbidden: administrator or treasurer privileges required." }, 403);
       }
       const to =
         typeof payload?.toEmail === "string" && EMAIL_RE.test(payload.toEmail.trim())
@@ -509,12 +575,81 @@ Deno.serve(async (req: Request) => {
     }
 
     // =========================================================================
+    // 3b. MEMBERSHIP APPLICATION / RENEWAL ALERT -> ADMIN / TREASURER (#10)
+    // =========================================================================
+    if (action === "new_membership_application") {
+      if (!settings.notify_admin_on_signup || !EMAIL_RE.test(settings.admin_alert_email)) {
+        return jsonResponse({ skipped: true }, 200);
+      }
+
+      const applicationId = Number(payload?.applicationId);
+      const emailHint =
+        typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
+
+      let app = null;
+      if (Number.isInteger(applicationId) && applicationId > 0) {
+        const { data } = await supabaseAdmin
+          .from("membership_applications")
+          .select("*")
+          .eq("id", applicationId)
+          .maybeSingle();
+        app = data;
+      } else if (emailHint) {
+        const threeMinAgo = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+        const { data } = await supabaseAdmin
+          .from("membership_applications")
+          .select("*")
+          .ilike("email", emailHint)
+          .gte("created_at", threeMinAgo)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        app = data;
+      } else {
+        return jsonResponse({ error: "Missing application identifier." }, 400);
+      }
+
+      if (!app) return jsonResponse({ error: "Application not found." }, 404);
+      const ageMs = Date.now() - new Date(app.created_at).getTime();
+      if (ageMs > 15 * 60 * 1000) {
+        return jsonResponse({ skipped: true, reason: "stale" }, 200);
+      }
+
+      const kindLabel = app.application_type === "renewal" ? "Renewal" : "New Membership";
+      const subject = `[MCC ${kindLabel}] ${app.full_name} — ${app.membership_tier} ($${app.dues_amount_cad} CAD)`;
+      const html = `
+        <h2>Online Membership ${escapeHtml(kindLabel)}</h2>
+        <p><strong>Applicant:</strong> ${escapeHtml(app.full_name)} (${escapeHtml(app.email)})</p>
+        <p><strong>Tier &amp; Dues:</strong> ${escapeHtml(app.membership_tier)} — $${escapeHtml(String(app.dues_amount_cad))} CAD</p>
+        ${app.household_names ? `<p><strong>Household Members:</strong> ${escapeHtml(app.household_names)}</p>` : ""}
+        ${app.existing_username ? `<p><strong>Portal Username:</strong> @${escapeHtml(app.existing_username)}</p>` : ""}
+        <p><strong>Payment Method:</strong> ${escapeHtml(app.payment_method)}${app.payment_reference ? ` · Ref: ${escapeHtml(app.payment_reference)}` : ""}</p>
+        <p><strong>Newsletter Delivery:</strong> ${escapeHtml(app.delivery_preference)}</p>
+        ${app.phone ? `<p><strong>Phone:</strong> ${escapeHtml(app.phone)}</p>` : ""}
+        ${app.city_province ? `<p><strong>Location:</strong> ${escapeHtml(app.city_province)}</p>` : ""}
+        ${app.notes ? `<p style="white-space:pre-line"><strong>Notes:</strong> ${escapeHtml(app.notes)}</p>` : ""}
+        <p>Review and record dues in Admin Portal → Applications.</p>
+      `;
+      const text = `Online Membership ${kindLabel}\nApplicant: ${app.full_name} (${app.email})\nTier: ${app.membership_tier} ($${app.dues_amount_cad} CAD)\nPayment: ${app.payment_method}${app.payment_reference ? ` (Ref: ${app.payment_reference})` : ""}\nDelivery: ${app.delivery_preference}`;
+
+      const result = await deliverEmail(supabaseAdmin, {
+        eventType: "new_membership_application",
+        to: settings.admin_alert_email,
+        subject,
+        html,
+        text,
+      });
+
+      return jsonResponse({ success: true, result }, 200);
+    }
+
+    // =========================================================================
     // 6. BULLETIN MODERATION DECISION -> MEMBER
     // =========================================================================
     if (action === "bulletin_decision") {
       const caller = await getCallerAuth();
-      if (caller.role !== "admin") {
-        return jsonResponse({ error: "Forbidden: administrator privileges required." }, 403);
+      if (!caller.role || !["admin", "editor"].includes(caller.role)) {
+        return jsonResponse({ error: "Forbidden: administrator or editor privileges required." }, 403);
       }
       if (!settings.notify_member_on_bulletin_decision) {
         return jsonResponse({ skipped: true }, 200);
@@ -575,18 +710,24 @@ Deno.serve(async (req: Request) => {
     }
 
     // =========================================================================
-    // 7. DECEMBER / ANNUAL RENEWAL REMINDERS (ADMIN OR SCHEDULED CRON SECRET)
+    // 7. DECEMBER / ANNUAL RENEWAL REMINDERS (ADMIN/TREASURER OR CRON SECRET)
     // =========================================================================
     if (action === "send_renewal_reminders") {
       const cronHeader = req.headers.get("x-renewal-cron-secret")?.trim() || "";
       const expectedCronSecret = Deno.env.get("RENEWAL_CRON_SECRET")?.trim() || "";
       const authorizedByCron = Boolean(expectedCronSecret && cronHeader === expectedCronSecret);
+      let callerInfo: { userId: string | null; username: string; role: string } = {
+        userId: null,
+        username: "scheduled_cron",
+        role: "system",
+      };
 
       if (!authorizedByCron) {
         const caller = await getCallerAuth();
-        if (caller.role !== "admin") {
-          return jsonResponse({ error: "Forbidden: administrator privileges required." }, 403);
+        if (!caller.role || !["admin", "treasurer"].includes(caller.role)) {
+          return jsonResponse({ error: "Forbidden: administrator or treasurer privileges required." }, 403);
         }
+        callerInfo = { userId: caller.userId, username: caller.username, role: caller.role };
       } else if (!settings.enable_dec_renewal_reminders) {
         return jsonResponse({ skipped: true, reason: "disabled_in_settings" }, 200);
       }
@@ -601,7 +742,10 @@ Deno.serve(async (req: Request) => {
           : defaultTargetYear;
 
       const [adminsRes, activeMembersRes] = await Promise.all([
-        supabaseAdmin.from("user_roles").select("user_id").eq("role", "admin"),
+        supabaseAdmin
+          .from("user_roles")
+          .select("user_id")
+          .in("role", ["admin", "treasurer", "librarian", "editor"]),
         supabaseAdmin
           .from("member_profiles")
           .select("user_id, username, display_name, contact_email, dues_paid_through_year, dues_exempt")
@@ -646,11 +790,139 @@ Deno.serve(async (req: Request) => {
         else failed += 1;
       }
 
+      await writeAuditLog(
+        supabaseAdmin,
+        callerInfo.userId,
+        callerInfo.username,
+        callerInfo.role,
+        "send_renewal_reminders",
+        "email",
+        `${requestedYear} renewal reminders`,
+        { attempted: targets.length, sent, queued, failed }
+      );
+
       return jsonResponse(
         {
           success: true,
           targetYear: requestedYear,
           attempted: targets.length,
+          sent,
+          queued,
+          failed,
+          providerConfigured,
+        },
+        200
+      );
+    }
+
+    // =========================================================================
+    // 8. ONE-CLICK MEMBER EMAIL BROADCAST (#3)
+    // =========================================================================
+    if (action === "send_broadcast") {
+      const caller = await getCallerAuth();
+      if (!caller.role || !["admin", "treasurer", "editor"].includes(caller.role)) {
+        return jsonResponse({ error: "Forbidden: officer privileges required." }, 403);
+      }
+
+      const subject = typeof payload?.subject === "string" ? payload.subject.trim() : "";
+      const body = typeof payload?.body === "string" ? payload.body.trim() : "";
+      const audience = payload?.audience === "test_self" ? "test_self" : "active_members";
+      const templateType =
+        typeof payload?.templateType === "string" ? payload.templateType.trim().slice(0, 40) : "custom";
+
+      if (subject.length < 3 || subject.length > 180) {
+        return jsonResponse({ error: "Broadcast subject must be between 3 and 180 characters." }, 400);
+      }
+      if (body.length < 10 || body.length > 5000) {
+        return jsonResponse({ error: "Broadcast message must be between 10 and 5000 characters." }, 400);
+      }
+
+      const membersUrl = `${getSiteBaseUrl()}/members`;
+      const safeMembersUrl = escapeHtml(membersUrl);
+      const htmlBody = `
+        <h2 style="margin:0 0 12px 0;color:#102136;font-size:20px;">${escapeHtml(subject)}</h2>
+        <div style="white-space:pre-line;color:#1c2733;font-size:15px;line-height:1.65;">${escapeHtml(body)}</div>
+        <p style="margin-top:20px;">
+          <a href="${safeMembersUrl}" style="display:inline-block;padding:10px 18px;background:#102136;color:#ffffff;text-decoration:none;font-weight:700;border-radius:6px;font-size:14px;">
+            Open Members Area
+          </a>
+        </p>
+      `.trim();
+      const textBody = `${subject}\n\n${body}\n\nMembers Area: ${membersUrl}`;
+      const optOutHtml = `<p style="margin-top:14px;font-size:12px;color:#5c6a79;">You received this club announcement because you are opted in to Manitoba Coin Club member broadcasts. You can unsubscribe anytime in <a href="${safeMembersUrl}" style="color:#6b4c14;">Members Area → Account Settings</a>.</p>`;
+      const optOutText = `\n\nTo opt out of club email broadcasts, visit Members Area → Account Settings (${membersUrl}).`;
+
+      let recipientList: string[] = [];
+      if (audience === "test_self") {
+        const target =
+          caller.contactEmail && EMAIL_RE.test(caller.contactEmail)
+            ? caller.contactEmail
+            : settings.admin_alert_email;
+        if (!target || !EMAIL_RE.test(target)) {
+          return jsonResponse({ error: "No valid email address found for your preview." }, 400);
+        }
+        recipientList = [target];
+      } else {
+        const { data: rows, error: rowsErr } = await supabaseAdmin
+          .from("member_profiles")
+          .select("contact_email")
+          .eq("status", "active")
+          .eq("email_broadcast_opt_in", true);
+
+        if (rowsErr) {
+          return jsonResponse({ error: rowsErr.message }, 500);
+        }
+
+        const seen = new Set<string>();
+        for (const row of rows ?? []) {
+          const email = typeof row.contact_email === "string" ? row.contact_email.trim().toLowerCase() : "";
+          if (email && EMAIL_RE.test(email) && !seen.has(email)) {
+            seen.add(email);
+            recipientList.push(email);
+          }
+        }
+      }
+
+      let sent = 0;
+      let queued = 0;
+      let failed = 0;
+
+      for (let i = 0; i < recipientList.length; i++) {
+        if (recipientList.length > 5 && i > 0) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        const res = await deliverEmail(supabaseAdmin, {
+          eventType: audience === "test_self" ? "club_broadcast_preview" : "club_broadcast",
+          to: recipientList[i],
+          subject: audience === "test_self" ? `[Preview] ${subject}` : subject,
+          html: htmlBody,
+          text: textBody,
+          extraFooterHtml: optOutHtml,
+          extraFooterText: optOutText,
+        });
+        if (res.status === "sent") sent += 1;
+        else if (res.status === "queued_no_provider") queued += 1;
+        else failed += 1;
+      }
+
+      if (audience === "active_members") {
+        await writeAuditLog(
+          supabaseAdmin,
+          caller.userId,
+          caller.username,
+          caller.role,
+          "send_broadcast",
+          "email",
+          subject,
+          { template: templateType, attempted: recipientList.length, sent, queued, failed }
+        );
+      }
+
+      return jsonResponse(
+        {
+          success: true,
+          audience,
+          attempted: recipientList.length,
           sent,
           queued,
           failed,

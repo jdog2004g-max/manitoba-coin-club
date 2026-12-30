@@ -153,8 +153,59 @@ export interface Inquiry {
   updated_at: string;
 }
 
-export type AppRole = 'member' | 'admin';
+export type AppRole = 'member' | 'admin' | 'treasurer' | 'librarian' | 'editor';
+export type OfficerRole = 'admin' | 'treasurer' | 'librarian' | 'editor';
 export type MemberAccountStatus = 'pending' | 'active' | 'suspended';
+
+export type AdminTabKey =
+  | 'newsletters'
+  | 'bulletin'
+  | 'members'
+  | 'applications'
+  | 'library'
+  | 'meetings'
+  | 'gallery'
+  | 'notices'
+  | 'inbox'
+  | 'emails'
+  | 'resources'
+  | 'content'
+  | 'board'
+  | 'audit';
+
+export const OFFICER_ROLE_LABELS: Record<AppRole, string> = {
+  member: 'Member',
+  admin: 'Full Admin',
+  treasurer: 'Treasurer',
+  librarian: 'Club Librarian',
+  editor: 'Newsletter / Site Editor',
+};
+
+export const OFFICER_ALLOWED_TABS: Record<OfficerRole, readonly AdminTabKey[]> = {
+  admin: [
+    'newsletters',
+    'bulletin',
+    'members',
+    'applications',
+    'library',
+    'meetings',
+    'gallery',
+    'notices',
+    'inbox',
+    'emails',
+    'resources',
+    'content',
+    'board',
+    'audit',
+  ],
+  treasurer: ['members', 'applications', 'emails', 'inbox'],
+  librarian: ['library'],
+  editor: ['newsletters', 'bulletin', 'notices', 'gallery', 'meetings', 'resources', 'emails'],
+};
+
+export function isOfficerRole(role: AppRole | null | undefined): role is OfficerRole {
+  return role === 'admin' || role === 'treasurer' || role === 'librarian' || role === 'editor';
+}
 
 export interface MemberProfile {
   user_id: string;
@@ -170,7 +221,68 @@ export interface MemberProfile {
   dues_payment_method: string | null;
   dues_exempt: boolean;
   auto_suspended_for_year: number | null;
+  member_number: string | null;
+  email_broadcast_opt_in: boolean;
   created_at: string;
+}
+
+export type MembershipApplicationType = 'new' | 'renewal';
+export type MembershipApplicationTier = 'Youth' | 'Regular' | 'Family' | 'Corporate';
+export type MembershipPaymentMethod = 'etransfer' | 'in_person' | 'cheque_mail';
+export type MembershipApplicationStatus = 'submitted' | 'payment_received' | 'completed' | 'archived';
+
+export interface MembershipApplication {
+  id: number;
+  application_type: MembershipApplicationType;
+  membership_tier: MembershipApplicationTier;
+  dues_amount_cad: number;
+  full_name: string;
+  household_names: string | null;
+  email: string;
+  phone: string | null;
+  city_province: string | null;
+  delivery_preference: 'digital' | 'postal';
+  payment_method: MembershipPaymentMethod;
+  payment_reference: string | null;
+  existing_username: string | null;
+  notes: string | null;
+  status: MembershipApplicationStatus;
+  admin_notes: string | null;
+  processed_by: string | null;
+  processed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminAuditLog {
+  id: number;
+  actor_user_id: string | null;
+  actor_username: string;
+  actor_role: string;
+  action_type: string;
+  target_type: string;
+  target_label: string;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export async function logAdminAction(
+  client: SupabaseClient,
+  actionType: string,
+  targetType: string,
+  targetLabel: string,
+  details: Record<string, unknown> = {}
+): Promise<void> {
+  try {
+    await client.rpc('log_admin_action', {
+      p_action_type: actionType,
+      p_target_type: targetType,
+      p_target_label: targetLabel,
+      p_details: details,
+    });
+  } catch {
+    // Non-blocking audit logging
+  }
 }
 
 export interface ManagedMember extends MemberProfile {
@@ -466,7 +578,7 @@ export async function getCurrentUserRole(client: SupabaseClient): Promise<{
   const role = (!roleRes.error && roleRes.data?.role ? (roleRes.data.role as AppRole) : null);
   const profile = (!profileRes.error && profileRes.data ? (profileRes.data as MemberProfile) : null);
   const isActiveMember =
-    role === 'admin' || (role === 'member' && profile?.status === 'active');
+    isOfficerRole(role) || (role === 'member' && profile?.status === 'active');
 
   return {
     userId: user.id,

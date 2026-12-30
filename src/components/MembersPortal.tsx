@@ -3,11 +3,13 @@ import {
   BookMarked,
   BookOpen,
   Clock,
+  CreditCard,
   Download,
   ExternalLink,
   Eye,
   EyeOff,
   FileText,
+  KeyRound,
   Lock,
   LogOut,
   Megaphone,
@@ -23,6 +25,7 @@ import {
 } from 'lucide-react';
 import MemberAccountSettingsModal from '@/components/MemberAccountSettingsModal';
 import MemberBulletinBoard from '@/components/MemberBulletinBoard';
+import MemberCardModal from '@/components/MemberCardModal';
 import MemberLibraryTab from '@/components/MemberLibraryTab';
 import { CLUB_INFO } from '@/data/clubData';
 import { formatBytes, formatMonthYear, formatShortDate, MONTH_NAMES } from '@/lib/dates';
@@ -32,7 +35,9 @@ import {
   getCurrentWinnipegYear,
   getSupabaseClient,
   invokeEdgeFunction,
+  isOfficerRole,
   isSupabaseConfigured,
+  OFFICER_ROLE_LABELS,
   type Announcement,
   type AppRole,
   type MemberDocument,
@@ -41,7 +46,7 @@ import {
 } from '@/lib/supabase';
 
 type PortalTab = 'newsletters' | 'bulletin' | 'library' | 'notices' | 'documents';
-type AuthMode = 'login' | 'signup';
+type AuthMode = 'login' | 'signup' | 'reset';
 type DocFilter = 'all' | MemberDocument['category'];
 
 const DOC_CATEGORY_LABELS: Record<MemberDocument['category'], string> = {
@@ -80,9 +85,18 @@ export default function MembersPortal() {
   const [submitting, setSubmitting] = useState(false);
   const [refreshingStatus, setRefreshingStatus] = useState(false);
 
+  // Self-Service Password Reset (#1)
+  const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request');
+  const [resetIdentifier, setResetIdentifier] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
+
   // Portal data state
   const [activeTab, setActiveTab] = useState<PortalTab>('newsletters');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [cardOpen, setCardOpen] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [newsletters, setNewsletters] = useState<Newsletter[]>([]);
@@ -633,6 +647,8 @@ export default function MembersPortal() {
             <div className="flex items-center gap-2 text-bronze-800">
               {authMode === 'login' ? (
                 <Lock className="w-5 h-5" aria-hidden="true" />
+              ) : authMode === 'reset' ? (
+                <KeyRound className="w-5 h-5" aria-hidden="true" />
               ) : (
                 <UserPlus className="w-5 h-5" aria-hidden="true" />
               )}
@@ -681,7 +697,11 @@ export default function MembersPortal() {
           </div>
 
           <h2 id="member-login-heading" className="font-serif text-2xl sm:text-3xl font-bold text-navy-900">
-            {authMode === 'login' ? 'Member Sign In' : 'Create Your Member Account'}
+            {authMode === 'login'
+              ? 'Member Sign In'
+              : authMode === 'reset'
+                ? 'Reset Your Password'
+                : 'Create Your Member Account'}
           </h2>
           <p className="mt-2 text-ink-700 text-sm sm:text-base">
             {authMode === 'login' ? (
@@ -689,6 +709,11 @@ export default function MembersPortal() {
                 Sign in with your Manitoba Coin Club username (or email) and password to access{' '}
                 <em>{CLUB_INFO.newsletterName}</em> PDFs, meeting minutes, and the Community
                 Bulletin Board.
+              </>
+            ) : authMode === 'reset' ? (
+              <>
+                Enter your username or contact email to receive a 6-digit verification code (valid
+                for 15 minutes).
               </>
             ) : (
               <>
@@ -781,19 +806,249 @@ export default function MembersPortal() {
                   {submitting ? 'Signing in…' : 'Enter Members Area'}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('signup');
-                    setLoginError(null);
-                    signupMountedAt.current = Date.now();
-                  }}
-                  className="text-sm font-semibold text-bronze-800 hover:text-navy-900 underline underline-offset-4 cursor-pointer"
-                >
-                  New member? Create an account
-                </button>
+                <div className="flex flex-wrap items-center gap-4 text-sm">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('reset');
+                      setResetStep('request');
+                      setResetIdentifier(identifierInput.trim());
+                      setResetNotice(null);
+                      setLoginError(null);
+                    }}
+                    className="font-semibold text-navy-800 hover:text-bronze-800 underline underline-offset-4 cursor-pointer"
+                  >
+                    Forgot your password?
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('signup');
+                      setLoginError(null);
+                      signupMountedAt.current = Date.now();
+                    }}
+                    className="font-semibold text-bronze-800 hover:text-navy-900 underline underline-offset-4 cursor-pointer"
+                  >
+                    Create an account
+                  </button>
+                </div>
               </div>
             </form>
+          ) : authMode === 'reset' ? (
+            <div className="mt-6 space-y-5">
+              {resetNotice && (
+                <div role="status" className="p-4 rounded-md bg-mint-100 border border-mint-700/35 text-sm text-mint-700 font-medium">
+                  {resetNotice}
+                </div>
+              )}
+
+              {resetStep === 'request' ? (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const supabase = getSupabaseClient();
+                    if (!supabase) return;
+                    setLoginError(null);
+                    setResetNotice(null);
+                    setSubmitting(true);
+                    const { data, error } = await invokeEdgeFunction<{ message?: string }>(
+                      supabase,
+                      'member-auth',
+                      {
+                        action: 'request_password_reset',
+                        identifier: resetIdentifier.trim(),
+                      }
+                    );
+                    setSubmitting(false);
+                    if (error) {
+                      setLoginError(error);
+                      return;
+                    }
+                    setResetNotice(
+                      data?.message ||
+                        'If an account with a contact email matches what you entered, a 6-digit reset code has been sent.'
+                    );
+                    setResetStep('confirm');
+                  }}
+                  className="space-y-4"
+                >
+                  <div>
+                    <label htmlFor="reset-identifier" className="block text-sm font-bold text-navy-900 mb-1">
+                      Username or Contact Email <span aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      id="reset-identifier"
+                      type="text"
+                      required
+                      value={resetIdentifier}
+                      onChange={(e) => setResetIdentifier(e.target.value)}
+                      placeholder="e.g., coincollector204 or member@example.com"
+                      className="w-full"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="min-h-[46px] px-6 py-2 rounded-md bg-navy-900 text-white font-bold text-sm hover:bg-navy-800 disabled:opacity-60 cursor-pointer"
+                    >
+                      {submitting ? 'Sending Code…' : 'Send 6-Digit Reset Code'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setResetStep('confirm')}
+                      className="text-sm font-semibold text-navy-800 underline underline-offset-4 cursor-pointer"
+                    >
+                      Already have a code?
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('login');
+                        setLoginError(null);
+                      }}
+                      className="text-sm font-semibold text-bronze-800 underline underline-offset-4 cursor-pointer"
+                    >
+                      Back to Sign In
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const supabase = getSupabaseClient();
+                    if (!supabase) return;
+                    setLoginError(null);
+                    if (resetNewPassword.length < 8) {
+                      setLoginError('New password must be at least 8 characters long.');
+                      return;
+                    }
+                    if (resetNewPassword !== resetConfirmPassword) {
+                      setLoginError('New password and confirmation do not match.');
+                      return;
+                    }
+                    setSubmitting(true);
+                    const { error } = await invokeEdgeFunction(supabase, 'member-auth', {
+                      action: 'confirm_password_reset',
+                      identifier: resetIdentifier.trim(),
+                      code: resetCode.trim(),
+                      newPassword: resetNewPassword,
+                    });
+                    setSubmitting(false);
+                    if (error) {
+                      setLoginError(error);
+                      return;
+                    }
+                    setIdentifierInput(resetIdentifier.trim());
+                    setPasswordInput('');
+                    setResetCode('');
+                    setResetNewPassword('');
+                    setResetConfirmPassword('');
+                    setResetNotice(null);
+                    setAuthNotice('Password reset successful! You can now sign in with your new password.');
+                    setAuthMode('login');
+                  }}
+                  className="space-y-4"
+                >
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="reset-id-confirm" className="block text-sm font-bold text-navy-900 mb-1">
+                        Username or Email <span aria-hidden="true">*</span>
+                      </label>
+                      <input
+                        id="reset-id-confirm"
+                        type="text"
+                        required
+                        value={resetIdentifier}
+                        onChange={(e) => setResetIdentifier(e.target.value)}
+                        className="w-full"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="reset-code" className="block text-sm font-bold text-navy-900 mb-1">
+                        6-Digit Verification Code <span aria-hidden="true">*</span>
+                      </label>
+                      <input
+                        id="reset-code"
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]{6}"
+                        maxLength={6}
+                        required
+                        value={resetCode}
+                        onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="123456"
+                        className="w-full font-mono tracking-widest"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="reset-new-pw" className="block text-sm font-bold text-navy-900 mb-1">
+                        New Password <span aria-hidden="true">*</span>
+                      </label>
+                      <input
+                        id="reset-new-pw"
+                        type="password"
+                        autoComplete="new-password"
+                        required
+                        minLength={8}
+                        maxLength={128}
+                        value={resetNewPassword}
+                        onChange={(e) => setResetNewPassword(e.target.value)}
+                        className="w-full"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="reset-confirm-pw" className="block text-sm font-bold text-navy-900 mb-1">
+                        Confirm New Password <span aria-hidden="true">*</span>
+                      </label>
+                      <input
+                        id="reset-confirm-pw"
+                        type="password"
+                        autoComplete="new-password"
+                        required
+                        minLength={8}
+                        maxLength={128}
+                        value={resetConfirmPassword}
+                        onChange={(e) => setResetConfirmPassword(e.target.value)}
+                        className="w-full"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="min-h-[46px] px-6 py-2 rounded-md bg-navy-900 text-white font-bold text-sm hover:bg-navy-800 disabled:opacity-60 cursor-pointer"
+                    >
+                      {submitting ? 'Resetting Password…' : 'Set New Password'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetStep('request');
+                        setLoginError(null);
+                      }}
+                      className="text-sm font-semibold text-navy-800 underline underline-offset-4 cursor-pointer"
+                    >
+                      Send a new code
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('login');
+                        setLoginError(null);
+                      }}
+                      className="text-sm font-semibold text-bronze-800 underline underline-offset-4 cursor-pointer"
+                    >
+                      Back to Sign In
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           ) : (
             <form onSubmit={handleSignup} className="mt-6 space-y-4" aria-labelledby="member-login-heading">
               {/* Honeypot anti-spam trap */}
@@ -987,7 +1242,9 @@ export default function MembersPortal() {
           </ul>
           <hr className="reeded-rule" />
           <p className="text-sm text-ink-700">
-            <strong>Forgot your password?</strong> Reach out via our{' '}
+            <strong>Forgot your password?</strong> Click <strong>Forgot your password?</strong> on
+            the sign-in form to receive a 6-digit reset code by email. Still stuck? Reach out via
+            our{' '}
             <a
               href={withBase('/about#contact')}
               className="text-bronze-800 font-semibold underline underline-offset-4"
@@ -1017,7 +1274,8 @@ export default function MembersPortal() {
 
   // Authenticated & Active Members Portal
   const currentWinnipegYear = getCurrentWinnipegYear();
-  const isExemptDues = role === 'admin' || Boolean(profile?.dues_exempt);
+  const isOfficer = isOfficerRole(role);
+  const isExemptDues = isOfficer || Boolean(profile?.dues_exempt);
   const paidYear = profile?.dues_paid_through_year ?? null;
   const isPaidCurrentYear = isExemptDues || (paidYear !== null && paidYear >= currentWinnipegYear);
 
@@ -1030,10 +1288,10 @@ export default function MembersPortal() {
           <div className="text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <p className="font-bold text-navy-900">
-                Signed in as {profile?.display_name ?? (role === 'admin' ? 'Executive Administrator' : 'MCC Club Member')}
+                Signed in as {profile?.display_name ?? (isOfficer && role ? OFFICER_ROLE_LABELS[role] : 'MCC Club Member')}
                 {profile?.username ? ` (@${profile.username})` : ''}
               </p>
-              {role !== 'admin' && (
+              {!isOfficer && (
                 isExemptDues ? (
                   <span className="text-[11px] font-bold uppercase tracking-wider bg-navy-100 text-navy-900 px-2 py-0.5 rounded-full">
                     Dues Exempt
@@ -1053,21 +1311,30 @@ export default function MembersPortal() {
               )}
             </div>
             <p className="text-xs text-ink-600 mt-0.5">
-              {role === 'admin' ? 'Executive Administrator' : 'Approved MCC Member'}
+              {isOfficer && role ? OFFICER_ROLE_LABELS[role] : 'Approved MCC Member'}
+              {profile?.member_number ? ` · Member #${profile.member_number}` : ''}
               {profile?.dues_tier ? ` · ${profile.dues_tier}` : ''}
               {signedInEmail ? ` · ${signedInEmail}` : ''}
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {role === 'admin' && (
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isOfficer && (
             <a
               href={withBase('/admin')}
               className="inline-flex items-center min-h-[40px] px-4 py-1.5 rounded-md bg-navy-900 text-white text-sm font-semibold hover:bg-navy-800 no-underline"
             >
-              Open Admin Dashboard
+              Open Admin Portal
             </a>
           )}
+          <button
+            type="button"
+            onClick={() => setCardOpen(true)}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-1.5 rounded-md border border-gold-400/70 bg-gold-100/70 text-sm font-semibold text-navy-900 hover:bg-gold-100 cursor-pointer"
+          >
+            <CreditCard className="w-4 h-4 text-bronze-800" aria-hidden="true" />
+            Membership Card
+          </button>
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
@@ -1715,6 +1982,14 @@ export default function MembersPortal() {
         profile={profile}
         onClose={() => setSettingsOpen(false)}
         onProfileUpdated={syncSessionState}
+      />
+
+      {/* Digital / Printable Wallet Membership Card (<dialog>) */}
+      <MemberCardModal
+        open={cardOpen}
+        profile={profile}
+        role={role}
+        onClose={() => setCardOpen(false)}
       />
 
       {/* Native PDF Preview Modal (<dialog>) */}

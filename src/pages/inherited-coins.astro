@@ -1,0 +1,262 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import { CLUB_INFO } from '@/data/clubData';
+import { withBase } from '@/lib/paths';
+
+const silverCutoffs = [
+  {
+    denomination: '5¢ Fish Scale (Small Silver)',
+    years: '1858–1919',
+    purity: '92.5% Sterling',
+    notes: '1920–1921 are 80% silver; 1922 onward are nickel/steel (non-silver).',
+  },
+  {
+    denomination: '10¢ Dime & 25¢ Quarter',
+    years: '1858–1919 / 1920–1966 / 1967–1968',
+    purity: '92.5% / 80% / 50%',
+    notes: 'Check 1968 dimes & quarters with a magnet: non-magnetic = 50% silver, magnetic = nickel.',
+  },
+  {
+    denomination: '50¢ Half Dollar',
+    years: '1870–1919 / 1920–1967',
+    purity: '92.5% / 80%',
+    notes: '1968 and later half dollars struck for circulation are nickel.',
+  },
+  {
+    denomination: '$1 Voyageur / Commemorative Dollar',
+    years: '1935–1967',
+    purity: '80% Silver',
+    notes: '1968 and later circulation dollars are nickel (some collector proof/specimen issues are silver).',
+  },
+  {
+    denomination: 'Canadian Paper Banknotes',
+    years: 'Pre-1986 & Older Issues',
+    purity: 'Cotton / Paper',
+    notes: 'Check condition (flat, crisp, no folds), prefix letters, signatures, and 1954 "Devil’s Face" portraits.',
+  },
+];
+
+const steps = [
+  {
+    num: '01',
+    title: 'Pause Before Doing Anything',
+    body: 'Keep coins inside their existing albums, envelopes, cardboard 2×2 flips, or boxes. Old labels and handwritten notes often record important date, mint, or family provenance.',
+  },
+  {
+    num: '02',
+    title: 'Never Clean, Polish, or Rub Coins',
+    body: 'Even gentle soap, baking soda, silver polish, or a soft cloth creates microscopic hairlines and strips original mint lustre or natural toning—frequently reducing collector value by 50% or more.',
+  },
+  {
+    num: '03',
+    title: 'Group & Inventory Roughly',
+    body: 'Sort gently by country and type (e.g., pre-1968 Canadian silver, modern mint sets, paper bills, tokens/medals) and jot down approximate counts or take clear photos on a plain surface.',
+  },
+  {
+    num: '04',
+    title: 'Visit a Meeting or Ask a Specialist',
+    body: 'Bring a manageable sample box to a monthly MCC meeting at the Winnipeg Royal Canadian Mint for friendly, informal educational identification before making any selling decisions.',
+  },
+];
+---
+
+<BaseLayout
+  title="Inherited a Coin Collection? — Beginner & Family Guide"
+  description="Practical plain-language guide for Manitobans who inherited or discovered old Canadian coins and banknotes: don't clean them, silver date cutoffs, and how to bring items to a club meeting."
+>
+  <section class="bg-navy-900 text-white py-12 sm:py-16 border-b-2 border-gold-400/40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <p class="text-xs font-bold uppercase tracking-[0.16em] text-gold-300">
+        Plain-Language Family &amp; Estate Guide
+      </p>
+      <h1 class="font-serif text-3xl sm:text-5xl font-bold text-white mt-2">
+        Inherited a Coin Collection?
+      </h1>
+      <p class="mt-3 text-lg text-navy-100/90 max-w-3xl leading-relaxed">
+        Found a jar of old coins, a grandfather’s binder, or vintage Canadian banknotes in an estate
+        box? Here is how to protect what you have, spot common silver years, and get honest,
+        pressure-free guidance before selling anything.
+      </p>
+    </div>
+  </section>
+
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-12">
+    <!-- Golden Rule Callout -->
+    <section
+      aria-labelledby="golden-rule-heading"
+      class="archival-card p-6 sm:p-8 border-l-4 border-l-crimson-700 bg-crimson-100/35"
+    >
+      <div class="flex flex-wrap items-start gap-4">
+        <div class="space-y-2 max-w-4xl">
+          <p class="text-xs font-bold uppercase tracking-[0.16em] text-crimson-700">
+            The Golden Rule of Numismatics
+          </p>
+          <h2 id="golden-rule-heading" class="font-serif text-2xl sm:text-3xl font-bold text-navy-900">
+            Please Do Not Clean, Polish, or Wipe Old Coins
+          </h2>
+          <p class="text-ink-800 leading-relaxed">
+            A shiny coin is <strong>not</strong> worth more to collectors. Silver dips, brass
+            polish, erasers, vinegar, baking soda, and even wiping with a dish towel permanently
+            scratch coin surfaces and destroy original mint patina. Collectors and reputable dealers
+            strongly prefer untouched coins—even dark, tarnished, or dusty ones.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4-Step Checklist -->
+    <section aria-labelledby="steps-heading" class="space-y-6">
+      <div>
+        <h2 id="steps-heading" class="font-serif text-2xl sm:text-3xl font-bold text-navy-900">
+          Four Simple Steps to Take First
+        </h2>
+        <p class="mt-1 text-ink-700">
+          You don’t need to become an expert overnight. Follow this order to keep items safe and
+          preserve their full value.
+        </p>
+      </div>
+
+      <div class="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+        {
+          steps.map((step) => (
+            <article class="archival-card p-6 border-t-4 border-t-gold-400">
+              <p class="text-xs font-bold uppercase tracking-[0.14em] text-bronze-800 tabular-nums">
+                Step {step.num}
+              </p>
+              <h3 class="font-serif text-xl font-bold text-navy-900 mt-1.5">{step.title}</h3>
+              <p class="mt-2 text-sm text-ink-700 leading-relaxed">{step.body}</p>
+            </article>
+          ))
+        }
+      </div>
+    </section>
+
+    <hr class="reeded-rule" />
+
+    <!-- Canadian Silver Cutoff Table -->
+    <section aria-labelledby="silver-heading" class="space-y-5">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div class="max-w-3xl">
+          <h2 id="silver-heading" class="font-serif text-2xl sm:text-3xl font-bold text-navy-900">
+            Quick Canadian Silver &amp; Banknote Spot-Check
+          </h2>
+          <p class="mt-1 text-ink-700">
+            Older Canadian circulation coins were struck in sterling or 80% silver. Use these date
+            cutoffs to separate silver coins from everyday face-value change.
+          </p>
+        </div>
+        <a
+          href={withBase('/resources#collector-tools')}
+          class="inline-flex items-center min-h-[44px] px-4 py-2 rounded-md bg-navy-900 text-white text-sm font-semibold hover:bg-navy-800 no-underline"
+        >
+          Open Silver Melt Calculator &rarr;
+        </a>
+      </div>
+
+      <div class="archival-card overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <caption class="visually-hidden">
+              Quick reference table of Canadian silver coin cutoff dates and banknote identification tips
+            </caption>
+            <thead>
+              <tr class="bg-navy-900 text-white text-xs uppercase tracking-wider">
+                <th scope="col" class="py-3.5 px-4 font-semibold">Denomination / Type</th>
+                <th scope="col" class="py-3.5 px-4 font-semibold">Key Years</th>
+                <th scope="col" class="py-3.5 px-4 font-semibold">Metal Content</th>
+                <th scope="col" class="py-3.5 px-4 font-semibold">What to Look For</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-parchment-200 text-sm">
+              {
+                silverCutoffs.map((row) => (
+                  <tr class="bg-white hover:bg-parchment-50">
+                    <th scope="row" class="py-3.5 px-4 font-semibold text-navy-900">
+                      {row.denomination}
+                    </th>
+                    <td class="py-3.5 px-4 tabular-nums whitespace-nowrap text-ink-700">
+                      {row.years}
+                    </td>
+                    <td class="py-3.5 px-4 whitespace-nowrap">
+                      <span class="inline-block text-xs font-bold bg-gold-100 text-bronze-800 px-2.5 py-0.5 rounded-full">
+                        {row.purity}
+                      </span>
+                    </td>
+                    <td class="py-3.5 px-4 text-ink-700 leading-relaxed">{row.notes}</td>
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <p class="text-sm text-ink-700">
+        <strong>Handling Tip:</strong> Hold loose coins by their milled <strong>edges</strong> only
+        (never touch the flat front or back faces), and lay a soft towel on the table in case a coin
+        slips.
+      </p>
+    </section>
+
+    <!-- What to Expect + Disclaimer -->
+    <div class="grid gap-8 lg:grid-cols-12 items-start">
+      <section class="lg:col-span-7 archival-card p-6 sm:p-8 space-y-4">
+        <h2 class="font-serif text-2xl font-bold text-navy-900">
+          Bringing Items to a Monthly Meeting or Coin Show
+        </h2>
+        <p class="text-ink-700 leading-relaxed">
+          Guests are always welcome at our monthly meetings at the{' '}
+          <strong>Winnipeg Royal Canadian Mint</strong> (second Saturday of the month, September to
+          June, at 2:00 PM). Experienced club members are happy to help identify unfamiliar coins,
+          medals, or foreign notes and share general catalogue context.
+        </p>
+        <ul class="space-y-2 pl-5 list-disc text-sm sm:text-base text-ink-700">
+          <li>Bring a small, manageable selection (or clear front-and-back photos) rather than heavy tubs.</li>
+          <li>Leave coins in their current holders—do not tape them to paper or scrub them first.</li>
+          <li>Plan to bring photo ID for standard Royal Canadian Mint visitor check-in.</li>
+          <li>For large estates, our Annual Coin Show brings multiple established dealers together in one room so you can ask questions and compare opinions.</li>
+        </ul>
+        <div class="pt-2 flex flex-wrap gap-3">
+          <a
+            href={withBase('/meetings')}
+            class="inline-flex items-center min-h-[44px] px-5 py-2 rounded-md bg-navy-900 text-white text-sm font-bold hover:bg-navy-800 no-underline"
+          >
+            View Meeting Schedule
+          </a>
+          <a
+            href={withBase('/about#contact')}
+            class="inline-flex items-center min-h-[44px] px-5 py-2 rounded-md border border-parchment-300 bg-white text-navy-900 text-sm font-semibold hover:bg-parchment-100 no-underline"
+          >
+            Ask the Club a Question
+          </a>
+        </div>
+      </section>
+
+      <aside class="lg:col-span-5 archival-card p-6 sm:p-8 bg-parchment-100/70 space-y-3">
+        <p class="text-xs font-bold uppercase tracking-[0.14em] text-bronze-800">
+          Important Disclaimer
+        </p>
+        <h3 class="font-serif text-xl font-bold text-navy-900">
+          Informal Educational Guidance Only
+        </h3>
+        <p class="text-sm text-ink-700 leading-relaxed">
+          {CLUB_INFO.legalName} is a volunteer, not-for-profit hobby and education club. Our members
+          provide <strong>informal identification and general educational opinions only</strong>—we
+          do not issue certified, formal, or written appraisals for insurance, probate, estate
+          settlement, or tax purposes.
+        </p>
+        <p class="text-sm text-ink-700 leading-relaxed">
+          If you require a formal written appraisal or wish to sell immediately, we recommend
+          obtaining quotes from more than one established dealer (see our{' '}
+          <a
+            href={withBase('/resources')}
+            class="text-bronze-800 font-semibold underline underline-offset-4"
+          >
+            Collector Resources Directory
+          </a>
+          ) or contacting a certified appraiser.
+        </p>
+      </aside>
+    </div>
+  </div>
+</BaseLayout>

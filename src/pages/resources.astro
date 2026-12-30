@@ -1,5 +1,6 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
+import CollectorTools from '@/components/CollectorTools';
 import ResourceDirectory from '@/components/ResourceDirectory';
 import { BEGINNER_GUIDE_ITEMS } from '@/data/clubData';
 import { withBase } from '@/lib/paths';
@@ -57,6 +58,12 @@ import { withBase } from '@/lib/paths';
           >
             Youth Membership ($5/yr)
           </a>
+          <a
+            href={withBase('/inherited-coins')}
+            class="inline-flex items-center min-h-[44px] px-4 py-2 rounded-md border border-gold-400/70 bg-gold-100/70 text-navy-900 text-sm font-semibold hover:bg-gold-100 no-underline"
+          >
+            Inherited Coins Guide &rarr;
+          </a>
         </div>
       </div>
 
@@ -76,6 +83,11 @@ import { withBase } from '@/lib/paths';
         }
       </div>
     </section>
+
+    <hr class="reeded-rule" />
+
+    <!-- Canadian Coin Reference Tools (Silver Melt Calculator + Grading & Mintmarks) -->
+    <CollectorTools client:load />
 
     <hr class="reeded-rule" />
 

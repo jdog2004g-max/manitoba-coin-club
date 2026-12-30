@@ -22,6 +22,8 @@ import { formatShortDate } from '@/lib/dates';
 import {
   getSupabaseClient,
   invokeEdgeFunction,
+  isOfficerRole,
+  OFFICER_ROLE_LABELS,
   type AppRole,
   type DuesEnforcementRun,
   type ManagedMember,
@@ -40,7 +42,7 @@ const PAYMENT_METHODS = ['e-Transfer', 'Cash / In-Person', 'Cheque', 'Exempt / O
 type PaymentFilter = 'all' | 'paid_current' | 'unpaid_current' | 'paid_next' | 'exempt';
 
 function isExemptFromDues(member: ManagedMember): boolean {
-  return member.role === 'admin' || Boolean(member.dues_exempt);
+  return isOfficerRole(member.role) || Boolean(member.dues_exempt);
 }
 
 function isPaidForYear(member: ManagedMember, year: number): boolean {
@@ -56,6 +58,7 @@ function csvCell(value: unknown): string {
 
 interface MembersTabProps {
   currentAdminId: string | null;
+  currentUserRole: AppRole;
   currentWinnipegYear: number;
   members: ManagedMember[];
   enforcementRuns: DuesEnforcementRun[];
@@ -66,6 +69,7 @@ interface MembersTabProps {
 
 export default function MembersTab({
   currentAdminId,
+  currentUserRole,
   currentWinnipegYear,
   members,
   enforcementRuns,
@@ -73,6 +77,7 @@ export default function MembersTab({
   onRefresh,
   onRequestDelete,
 }: MembersTabProps) {
+  const isFullAdmin = currentUserRole === 'admin';
   const nextYear = currentWinnipegYear + 1;
 
   const [statusFilter, setStatusFilter] = useState<'all' | MemberAccountStatus>('all');
@@ -100,6 +105,7 @@ export default function MembersTab({
   const [newPassword, setNewPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [newRole, setNewRole] = useState<AppRole>('member');
+  const [newMemberNumber, setNewMemberNumber] = useState('');
   const [newStatus, setNewStatus] = useState<MemberAccountStatus>('active');
   const [newPaidYear, setNewPaidYear] = useState(String(currentWinnipegYear));
   const [newDuesTier, setNewDuesTier] = useState<string>('Regular');
@@ -121,6 +127,7 @@ export default function MembersTab({
   const [editDisplayName, setEditDisplayName] = useState('');
   const [editEmail, setEditEmail] = useState('');
   const [editRole, setEditRole] = useState<AppRole>('member');
+  const [editMemberNumber, setEditMemberNumber] = useState('');
   const [editPaidYear, setEditPaidYear] = useState('');
   const [editDuesTier, setEditDuesTier] = useState('');
   const [editPaymentMethod, setEditPaymentMethod] = useState('');
@@ -237,8 +244,10 @@ export default function MembersTab({
     const headers = [
       'Username',
       'Full Name',
+      'Member #',
       'Contact Email',
       'Role',
+      'Broadcast Opt-In',
       'Account Status',
       `Dues Status (${currentWinnipegYear})`,
       'Paid Through Year',
@@ -266,8 +275,10 @@ export default function MembersTab({
         return [
           m.username,
           m.display_name,
+          m.member_number ?? '',
           m.contact_email ?? '',
-          m.role === 'admin' ? 'Executive Admin' : 'Club Member',
+          OFFICER_ROLE_LABELS[m.role] ?? m.role,
+          m.email_broadcast_opt_in !== false ? 'Yes' : 'No',
           m.status,
           paidStatus,
           m.dues_paid_through_year ?? '',
@@ -356,12 +367,13 @@ export default function MembersTab({
       displayName: newDisplayName.trim(),
       contactEmail: newEmail.trim(),
       password: newPassword,
-      role: newRole,
+      role: isFullAdmin ? newRole : 'member',
+      memberNumber: newMemberNumber.trim(),
       status: newStatus,
       duesPaidThroughYear: newPaidYear.trim() ? Number.parseInt(newPaidYear, 10) : null,
       duesTier: newDuesTier,
       duesPaymentMethod: newPaidYear.trim() ? newPaymentMethod : '',
-      duesExempt: newRole === 'admin' ? true : newDuesExempt,
+      duesExempt: isOfficerRole(newRole) ? true : newDuesExempt,
       adminNotes: newNotes.trim(),
     });
     setCreating(false);
@@ -377,6 +389,7 @@ export default function MembersTab({
     setNewEmail('');
     setNewPassword('');
     setNewRole('member');
+    setNewMemberNumber('');
     setNewStatus('active');
     setNewPaidYear(String(currentWinnipegYear));
     setNewDuesTier('Regular');
@@ -505,6 +518,7 @@ export default function MembersTab({
     setEditDisplayName(member.display_name);
     setEditEmail(member.contact_email ?? '');
     setEditRole(member.role);
+    setEditMemberNumber(member.member_number ?? '');
     setEditPaidYear(member.dues_paid_through_year ? String(member.dues_paid_through_year) : '');
     setEditDuesTier(member.dues_tier ?? '');
     setEditPaymentMethod(member.dues_payment_method ?? '');
@@ -524,11 +538,12 @@ export default function MembersTab({
       username: editUsername.trim().toLowerCase(),
       displayName: editDisplayName.trim(),
       contactEmail: editEmail.trim(),
-      role: editRole,
+      ...(isFullAdmin ? { role: editRole } : {}),
+      memberNumber: editMemberNumber.trim(),
       duesPaidThroughYear: editPaidYear.trim() ? Number.parseInt(editPaidYear, 10) : null,
       duesTier: editDuesTier.trim(),
       duesPaymentMethod: editPaymentMethod.trim(),
-      duesExempt: editRole === 'admin' ? true : editDuesExempt,
+      duesExempt: isOfficerRole(editRole) ? true : editDuesExempt,
       adminNotes: editNotes.trim(),
     });
     setBusyId(null);
@@ -873,13 +888,36 @@ export default function MembersTab({
               </label>
               <select
                 id="new-mem-role"
-                value={newRole}
+                value={isFullAdmin ? newRole : 'member'}
+                disabled={!isFullAdmin}
                 onChange={(e) => setNewRole(e.target.value as AppRole)}
                 className="w-full"
               >
                 <option value="member">Club Member</option>
-                <option value="admin">Executive Admin</option>
+                {isFullAdmin && (
+                  <>
+                    <option value="admin">Full Admin</option>
+                    <option value="treasurer">Treasurer</option>
+                    <option value="librarian">Club Librarian</option>
+                    <option value="editor">Newsletter / Site Editor</option>
+                  </>
+                )}
               </select>
+            </div>
+
+            <div>
+              <label htmlFor="new-mem-number" className="block text-sm font-bold text-navy-900 mb-1">
+                Member # (optional)
+              </label>
+              <input
+                id="new-mem-number"
+                type="text"
+                maxLength={30}
+                value={newMemberNumber}
+                onChange={(e) => setNewMemberNumber(e.target.value)}
+                placeholder="e.g., MCC-1042"
+                className="w-full"
+              />
             </div>
 
             <div>
@@ -1204,10 +1242,16 @@ export default function MembersTab({
                         {statusMeta.label}
                       </span>
 
-                      {member.role === 'admin' && (
+                      {isOfficerRole(member.role) && (
                         <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider bg-navy-900 text-gold-300 px-2.5 py-0.5 rounded-full">
                           <Shield className="w-3 h-3" aria-hidden="true" />
-                          Executive Admin
+                          {OFFICER_ROLE_LABELS[member.role]}
+                        </span>
+                      )}
+
+                      {member.member_number && (
+                        <span className="text-xs font-mono font-bold bg-parchment-100 border border-parchment-300 text-navy-900 px-2 py-0.5 rounded-full">
+                          #{member.member_number}
                         </span>
                       )}
 
@@ -1354,7 +1398,7 @@ export default function MembersTab({
                       Reset Password
                     </button>
 
-                    {!isSelf && (
+                    {isFullAdmin && !isSelf && (
                       <button
                         type="button"
                         disabled={isBusy}
@@ -1542,13 +1586,31 @@ export default function MembersTab({
                       <select
                         id={`edit-r-${member.user_id}`}
                         value={editRole}
-                        disabled={isSelf}
+                        disabled={isSelf || !isFullAdmin}
                         onChange={(e) => setEditRole(e.target.value as AppRole)}
                         className="w-full"
                       >
                         <option value="member">Club Member</option>
-                        <option value="admin">Executive Admin</option>
+                        <option value="admin">Full Admin</option>
+                        <option value="treasurer">Treasurer</option>
+                        <option value="librarian">Club Librarian</option>
+                        <option value="editor">Newsletter / Site Editor</option>
                       </select>
+                    </div>
+
+                    <div>
+                      <label htmlFor={`edit-memno-${member.user_id}`} className="block text-xs font-bold text-navy-900 mb-1">
+                        Member # (wallet card)
+                      </label>
+                      <input
+                        id={`edit-memno-${member.user_id}`}
+                        type="text"
+                        maxLength={30}
+                        value={editMemberNumber}
+                        onChange={(e) => setEditMemberNumber(e.target.value)}
+                        placeholder="e.g., MCC-1042"
+                        className="w-full"
+                      />
                     </div>
 
                     <div>
@@ -1609,8 +1671,8 @@ export default function MembersTab({
                       <input
                         id={`edit-exempt-${member.user_id}`}
                         type="checkbox"
-                        checked={editRole === 'admin' ? true : editDuesExempt}
-                        disabled={editRole === 'admin'}
+                        checked={isOfficerRole(editRole) ? true : editDuesExempt}
+                        disabled={isOfficerRole(editRole)}
                         onChange={(e) => setEditDuesExempt(e.target.checked)}
                         className="w-4 h-4"
                       />

@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
 import LiveMembershipDetails from '@/components/LiveMembershipDetails';
+import MembershipApplicationForm from '@/components/MembershipApplicationForm';
 import { CLUB_INFO, MEMBERSHIP_BENEFITS } from '@/data/clubData';
 import { withBase } from '@/lib/paths';
 ---
@@ -27,6 +28,8 @@ import { withBase } from '@/lib/paths';
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-16">
     <!-- Live Dues Breakdown & Self-Hosted / Admin-Uploaded PDF -->
     <LiveMembershipDetails client:load />
+
+    <MembershipApplicationForm client:load />
 
     <hr class="reeded-rule" />
 
